@@ -1,29 +1,110 @@
-# Synapse-admin-api-python
-[![Latest in Pypi](https://img.shields.io/pypi/v/matrix-synapse-admin?label=Latest%20in%20Pypi)](https://pypi.org/project/matrix-synapse-admin/)
-![License MIT](https://img.shields.io/pypi/l/matrix-synapse-admin)
+# Synapse Admin API Python
 
-A Python wrapper for Matrix Synapse admin API
+[![Latest on PyPI](https://img.shields.io/pypi/v/matrix-synapse-admin?label=PyPI)](https://pypi.org/project/matrix-synapse-admin/)
+[![License MIT](https://img.shields.io/pypi/l/matrix-synapse-admin)](https://github.com/KnugiHK/synapse-admin-api-python/blob/main/LICENSE)
+[![Python](https://img.shields.io/pypi/pyversions/matrix-synapse-admin)](https://pypi.org/project/matrix-synapse-admin/)
 
-This library now supports up to Synapse 1.167.1, any Admin API introduced after 1.167.1 may not be included in this version. However, newer changes to Admin API are planned to be included in this library. For planned update, see [TODO.md](TODO.md). In the future, the version numbering convention will follow the version this library up to, for example, if this library supports up to 1.167.1, then the version number of this library will be 1.167.1. And the minor number will be reserved for bug fixes in this repo.
+A lightweight Python wrapper for the [Matrix Synapse Admin API](https://element-hq.github.io/synapse/latest/usage/administration/admin_api/).
 
-**Releases older than 0.1.5 only work with HTTP/2**
+!!! note "Synapse compatibility"
+    Targets **Synapse 1.167.1** (Python 3.7+, powered by `httpx`).
 
-## Get Started
-Install from PyPi
-```sh
+---
+
+## Install
+
+```bash
 pip install matrix-synapse-admin
 ```
-Provide the connection information and access token in the first time of execution:
+
+---
+
+## Quickstart
+
+### Explicit credentials (recommended for scripts & services)
+
 ```python
->>> from synapse_admin import User
->>> user = User()
-# The config creator is smart enough to determine the protocol and port by providing either one.
-Enter the homeserver URL with port(e.g. https://example.com:443): https://example.com # Only need to be entered in the first time
-Enter the access token: <access token> # Only need to be entered in the first time
->>> details_of_users, number_of_users = user.lists()
->>> print(details_of_users)
-[{'name': '@admin:example.com', 'user_type': None, 'is_guest': 0, 'admin': 1, 'deactivated': 0, 'shadow_banned': False, 'displayname': 'Admin', 'avatar_url': 'mxc://example.com/ABCDEFG'}]
->>> print(number_of_users)
-1
+from synapse_admin import User
+
+user = User("example.com", 443, "syt_admin_token", "https://")
+users = user.lists(limit=10)
+
+for u in users:
+    print(u["name"])
+print(f"Total: {users.total}, next_token: {users.next}")
 ```
-More documentation are coming...
+
+All handlers support context managers (`with User(...) as user:`). `Mgt` is exported as a shorthand alias for `Management`.
+
+### Interactive config (`api.cfg`)
+
+Call any handler with no arguments to load or interactively create `~/api.cfg` (or `%APPDATA%\Synapse-Admin-API\api.cfg` on Windows):
+
+```python
+from synapse_admin import User
+
+user = User()
+print(user.lists().total)
+```
+
+---
+
+## Core Concepts
+
+### IDs & Shorthand
+
+You don't have to type full Matrix IDs for local resources — remote IDs are preserved untouched.
+
+| Input | Normalized |
+|---|---|
+| `"alice"` | `"@alice:example.com"` |
+| `"@bob:remote.org"` | `"@bob:remote.org"` |
+| `"abc123"` | `"!abc123:example.com"` |
+| `"#lobby:remote.org"` | `"#lobby:remote.org"` (on `<room_id_or_alias>` endpoints) |
+
+### Pagination (`Contents`)
+
+List endpoints return a `Contents` object — a normal Python `list` with `.total` and `.next`:
+
+```python
+offset = 0
+while True:
+    page = user.lists(offset=offset, limit=100)
+    handle(page)
+    if page.next is None:
+        break
+    offset = page.next
+```
+
+### Error Handling
+
+By default, non-200 responses raise `SynapseException` (with `.code` and `.msg`). Pass `suppress_exception=True` to receive `(False, error_dict)` instead:
+
+```python
+from synapse_admin import User
+from synapse_admin.base import SynapseException
+
+# Default: raise SynapseException
+user = User("example.com", 443, "token", "https://")
+try:
+    user.query("nobody")
+except SynapseException as err:
+    print(err.code, err.msg)
+
+# Suppressed: return (False, data)
+quiet = User("example.com", 443, "token", "https://", suppress_exception=True)
+result = quiet.query("nobody")
+# (False, {"errcode": "M_NOT_FOUND", "error": "User not found"})
+```
+
+---
+
+## Modules at a Glance
+
+| Module | What it covers |
+|---|---|
+| [Users](User/index.md) | Accounts (v2/v3), creation, suspension, redaction, sessions, rate limits, devices, registration tokens |
+| [Rooms](Room/index.md) | Listing, state, messages, timestamps, space hierarchy, creation, blocking, deletion, forward extremities |
+| [Media](Media/index.md) | Stats, largest rooms, lookup, quarantine & changes, protection, local deletion, remote purge |
+| [Management](Management/index.md) | Server version, notices, experimental announcements, event reports, history purge, background updates, scheduled tasks, experimental features, federation |
+| [Client & Helpers](Client/index.md) | `ClientAPI` (Matrix Client/Media v3 helpers), `Admin` config/validation helpers, `Contents`, `Utility`, `SynapseException` |

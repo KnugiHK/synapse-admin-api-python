@@ -4,5 +4,13 @@ site_url: https://knugi.com
 
 theme: readthedocs
 
+nav:
+  - Home: index.md
+  - Users: User/index.md
+  - Rooms: Room/index.md
+  - Media: Media/index.md
+  - Management: Management/index.md
+  - Client & Helpers: Client/index.md
+
 markdown_extensions:
- - admonition
+  - admonition
