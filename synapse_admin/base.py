@@ -564,20 +564,6 @@ class Admin():
             return self.validate_server(room_id_or_alias)
         return "!" + self.validate_server(room_id_or_alias)
 
-    def validate_group(self, group: str) -> str:
-        """Validate a group ID. If necessary add the group id identifier (+).
-
-        Args:
-            group (str): group ID (without + and homeserver address part are also accepted) # noqa: E501
-
-        Returns:
-            str: validated group ID
-        """
-        group = self.validate_server(group)
-        if group[0] != "+":
-            group = "+" + group
-        return group
-
     def validate_alias(self, alias: str) -> str:
         """Validate an alias. If necessary add the alias identifier (#).
 
