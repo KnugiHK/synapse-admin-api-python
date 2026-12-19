@@ -29,6 +29,7 @@ from getpass import getpass
 from pathlib import Path
 from stat import S_IREAD, S_IWRITE
 from typing import Tuple, Any, Union
+from urllib.parse import quote
 
 
 class SynapseException(Exception):
@@ -496,14 +497,25 @@ class Admin():
         """Validate the homeserver part of a given ID. If necessary add the homeserver address. # noqa: E501
 
         Args:
-            string (str): User/Room/Media/Group ID
+            string (str): User/Room/Media ID
 
         Returns:
             str: ID with validated homeserver address part
         """
-        if f":{self.server_addr}" not in string:
+        if ":" not in string:
             string = string + f":{self.server_addr}"
         return string
+
+    def quote_path(self, value: Any) -> str:
+        """URL-encode a path component including reserved characters.
+
+        Args:
+            value (Any): path segment value
+
+        Returns:
+            str: percent-encoded path segment
+        """
+        return quote(str(value), safe="")
 
     def validate_username(self, user: str) -> str:
         """Validate a user ID. If necessary add the user id identifier (@).
@@ -533,6 +545,25 @@ class Admin():
             roomid = "!" + roomid
         return roomid
 
+    def validate_room_or_alias(self, room_id_or_alias: str) -> str:
+        """Validate a room ID or room alias.
+
+        Args:
+            room_id_or_alias (str): room ID (`!room:server`), alias (`#alias:server`),
+                or local room shorthand without `!` / server part.
+
+        Raises:
+            ValueError: if room_id_or_alias is empty.
+
+        Returns:
+            str: validated room ID or room alias
+        """
+        if not room_id_or_alias:
+            raise ValueError("room_id_or_alias must be a non-empty string")
+        if room_id_or_alias.startswith(("!", "#")):
+            return self.validate_server(room_id_or_alias)
+        return "!" + self.validate_server(room_id_or_alias)
+
     def validate_group(self, group: str) -> str:
         """Validate a group ID. If necessary add the group id identifier (+).
 
@@ -561,11 +592,29 @@ class Admin():
             alias = "#" + alias
         return alias
 
+    def _handle_error(self, resp: httpx.Response) -> Tuple[bool, dict]:
+        """Handle a non-200 HTTP response respecting suppress_exception.
+
+        Args:
+            resp (httpx.Response): error response from Synapse
+
+        Raises:
+            SynapseException: when suppress_exception is False
+
+        Returns:
+            Tuple[bool, dict]: (False, response JSON) when suppress_exception is True
+        """
+        data = resp.json()
+        if self.suppress_exception:
+            return False, data
+        else:
+            raise SynapseException(data["errcode"], data["error"])
+
     def admin_patterns(self, path: str, version: int = 1) -> str:
         """Constructing an admin API endpoint url
 
         Args:
-            path (str): the path after r'/_synapse/admin/v[1-2]/?'. The first slash in path is optional. # noqa: E501
+            path (str): the path after r'/_synapse/admin/v[1-3]/?'. The first slash in path is optional. # noqa: E501
             version (int, optional): the version of the API endpoint. Defaults to 1.
 
         Returns:
