@@ -1,10 +1,12 @@
 import httpx
+import pytest
+from synapse_admin.base import SynapseException
 from synapse_admin.client import ClientAPI
 from conftest import attach_mock_transport, make_json_response, request_json
 
 
-def make_client(callback=None):
-    client = ClientAPI("example.com", 443, "tok", "https://")
+def make_client(suppress_exception=False, callback=None):
+    client = ClientAPI("example.com", 443, "tok", "https://", suppress_exception=suppress_exception)
     if callback is not None:
         attach_mock_transport(client, callback)
     return client
@@ -58,3 +60,24 @@ def test_admin_login_uses_v3(monkeypatch):
         "password": "pw",
         "initial_device_display_name": "matrix-synapse-admin",
     }
+
+
+def test_client_methods_handle_non_json_errors():
+    def bad_gateway(request):
+        return httpx.Response(status_code=502, text="<html>502 Bad Gateway</html>")
+
+    client = make_client(suppress_exception=False, callback=bad_gateway)
+    for fn in (
+        lambda: client.client_create_room(name="x"),
+        lambda: client.client_leave_room("!r:example.com"),
+        lambda: client.client_upload_attachment(b"data"),
+    ):
+        with pytest.raises(SynapseException) as exc:
+            fn()
+        assert exc.value.code == "HTTP_502"
+
+    expected = (False, {"errcode": "HTTP_502", "error": "<html>502 Bad Gateway</html>"})
+    suppressed = make_client(suppress_exception=True, callback=bad_gateway)
+    assert suppressed.client_create_room(name="x") == expected
+    assert suppressed.client_leave_room("!r:example.com") == expected
+    assert suppressed.client_upload_attachment(b"data") == expected

@@ -160,3 +160,45 @@ def test_room_delete_force_purge():
     room.delete("!r:example.com", force_purge=True)
     assert "force_purge" not in bodies[0]
     assert bodies[1]["force_purge"] is True
+
+
+def test_room_older_methods_quote_paths():
+    calls = []
+
+    def handler(request):
+        raw_path = request.url.raw_path.decode("ascii").split("?")[0]
+        calls.append((request.method, raw_path))
+        if raw_path.endswith("/members"):
+            return make_json_response({"members": [], "total": 0})
+        if raw_path.endswith("/state"):
+            return make_json_response({"state": []})
+        if raw_path.endswith("/delete_status"):
+            return make_json_response({"results": []})
+        if raw_path.endswith("/block"):
+            return make_json_response({"block": True})
+        if request.method == "DELETE":
+            return make_json_response({"delete_id": "d1"})
+        return make_json_response({})
+
+    room = make_room(callback=handler)
+    room.details("!r#1:example.com")
+    room.list_members("!r#1:example.com")
+    room.delete("!r#1:example.com")
+    room.get_state("!r#1:example.com")
+    room.event_context("!r#1:example.com", "$ev/1:example.com")
+    room.delete_async("!r#1:example.com")
+    room.delete_status_room("!r#1:example.com")
+    room.delete_status_id("del/1")
+    room.block("!r#1:example.com")
+    room.block_status("!r#1:example.com")
+
+    assert calls[0] == ("GET", "/_synapse/admin/v1/rooms/%21r%231%3Aexample.com")
+    assert calls[1] == ("GET", "/_synapse/admin/v1/rooms/%21r%231%3Aexample.com/members")
+    assert calls[2] == ("DELETE", "/_synapse/admin/v1/rooms/%21r%231%3Aexample.com")
+    assert calls[3] == ("GET", "/_synapse/admin/v1/rooms/%21r%231%3Aexample.com/state")
+    assert calls[4] == ("GET", "/_synapse/admin/v1/rooms/%21r%231%3Aexample.com/context/%24ev%2F1%3Aexample.com")
+    assert calls[5] == ("DELETE", "/_synapse/admin/v2/rooms/%21r%231%3Aexample.com")
+    assert calls[6] == ("GET", "/_synapse/admin/v2/rooms/%21r%231%3Aexample.com/delete_status")
+    assert calls[7] == ("GET", "/_synapse/admin/v2/rooms/delete_status/del%2F1")
+    assert calls[8] == ("PUT", "/_synapse/admin/v1/rooms/%21r%231%3Aexample.com/block")
+    assert calls[9] == ("GET", "/_synapse/admin/v1/rooms/%21r%231%3Aexample.com/block")

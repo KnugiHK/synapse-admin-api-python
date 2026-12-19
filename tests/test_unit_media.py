@@ -177,3 +177,43 @@ def test_media_error_and_suppression():
     assert suppressed.unprotect_media("abc") == (False, ERR_BODY)
     assert suppressed.delete_local_media("abc") == (False, ERR_BODY)
     assert suppressed.delete_media_by_user("alice") == (False, ERR_BODY)
+
+
+def test_media_path_quoting_and_list_delete():
+    calls = []
+
+    def handler(request):
+        raw_path = request.url.raw_path.decode("ascii").split("?")[0]
+        calls.append((request.method, raw_path))
+        if raw_path.endswith("/media") and request.method == "GET":
+            return make_json_response({"local": [], "remote": []})
+        if "/media/quarantine/" in raw_path or "/media/unquarantine/" in raw_path:
+            return make_json_response({})
+        if raw_path.endswith("/media/quarantine"):
+            return make_json_response({"num_quarantined": 1})
+        if "/protect/" in raw_path or "/unprotect/" in raw_path:
+            return make_json_response({})
+        if request.method == "DELETE":
+            return make_json_response({"deleted_media": ["id/1", "id#2"] if "id%232" in raw_path else ["id/1"]})
+        return make_json_response({})
+
+    media = make_media(callback=handler)
+    media.list_media("!room/1:example.com")
+    media.quarantine_id("id?a=b", server_name="srv:8448")
+    media.quarantine_room("!room#1:example.com")
+    media.quarantine_user("@alice/1:example.com")
+    media.quarantine_remove("id#1", server_name="srv:8448")
+    media.protect_media("id%1")
+    media.unprotect_media("id 1")
+    deleted = media.delete_media(["mxc://example.com/id1", "mxc://example.com/id2"])
+
+    assert calls[0] == ("GET", "/_synapse/admin/v1/room/%21room%2F1%3Aexample.com/media")
+    assert calls[1] == ("POST", "/_synapse/admin/v1/media/quarantine/srv%3A8448/id%3Fa%3Db")
+    assert calls[2] == ("POST", "/_synapse/admin/v1/room/%21room%231%3Aexample.com/media/quarantine")
+    assert calls[3] == ("POST", "/_synapse/admin/v1/user/%40alice%2F1%3Aexample.com/media/quarantine")
+    assert calls[4] == ("POST", "/_synapse/admin/v1/media/unquarantine/srv%3A8448/id%231")
+    assert calls[5] == ("POST", "/_synapse/admin/v1/media/protect/id%251")
+    assert calls[6] == ("POST", "/_synapse/admin/v1/media/unprotect/id%201")
+    assert calls[7] == ("DELETE", "/_synapse/admin/v1/media/example.com/id1")
+    assert calls[8] == ("DELETE", "/_synapse/admin/v1/media/example.com/id2")
+    assert isinstance(deleted, list)

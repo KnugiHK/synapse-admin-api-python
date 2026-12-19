@@ -348,3 +348,26 @@ def test_get_ratelimit_shapes():
     user = make_user(callback=lambda request: next(responses))
     assert user.get_ratelimit("alice") == {}
     assert user.get_ratelimit("alice") == (5, 10)
+
+
+def test_device_and_registration_token_path_quoting():
+    calls = []
+
+    def handler(request):
+        calls.append((request.method, request.url.raw_path.decode("ascii")))
+        return make_json_response({})
+
+    user = make_user(callback=handler)
+    user.devices.show("alice", "DEV/1#a")
+    user.devices.update("alice", "DEV?2", "My Phone")
+    user.devices.delete("alice", "DEV%3")
+    user.registration_tokens.query("tok/1")
+    user.registration_tokens.update("tok#2", uses_allowed=1)
+    user.registration_tokens.delete("tok?3")
+
+    assert calls[0] == ("GET", "/_synapse/admin/v2/users/%40alice%3Aexample.com/devices/DEV%2F1%23a")
+    assert calls[1] == ("PUT", "/_synapse/admin/v2/users/%40alice%3Aexample.com/devices/DEV%3F2")
+    assert calls[2] == ("DELETE", "/_synapse/admin/v2/users/%40alice%3Aexample.com/devices/DEV%253")
+    assert calls[3] == ("GET", "/_synapse/admin/v1/registration_tokens/tok%2F1")
+    assert calls[4] == ("PUT", "/_synapse/admin/v1/registration_tokens/tok%232")
+    assert calls[5] == ("DELETE", "/_synapse/admin/v1/registration_tokens/tok%3F3")
