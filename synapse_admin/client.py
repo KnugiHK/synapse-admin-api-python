@@ -118,17 +118,16 @@ class ClientAPI(Admin):
                 f"{ClientAPI.BASE_PATH}/createRoom",
                 json=data
             )
-            data = resp.json()
-            if "errcode" in data and data["errcode"] == "M_LIMIT_EXCEEDED":
-                time.sleep(data["retry_after_ms"] / 1000)
-                continue
             if resp.status_code == 200:
-                return data["room_id"]
-            else:
-                if self.suppress_exception:
-                    return False, data
-                else:
-                    raise SynapseException(data["errcode"], data["error"])
+                return resp.json()["room_id"]
+            try:
+                err = resp.json()
+            except ValueError:
+                err = {}
+            if err.get("errcode") == "M_LIMIT_EXCEEDED":
+                time.sleep(err["retry_after_ms"] / 1000)
+                continue
+            return self._handle_error(resp)
 
     def client_leave_room(self, roomid: str) -> bool:
         """leave a room as a client
@@ -145,17 +144,12 @@ class ClientAPI(Admin):
             f"{ClientAPI.BASE_PATH}/rooms/{roomid}/leave",
             json={}
         )
-        data = resp.json()
         if resp.status_code == 200:
+            data = resp.json()
             if len(data) == 0:
                 return True
-            else:
-                return data
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return data
+        return self._handle_error(resp)
 
     def client_upload_attachment(
         self,
@@ -189,14 +183,9 @@ class ClientAPI(Admin):
             content=attachment,
             headers={"Content-Type": content_type}
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["content_uri"], content_type
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["content_uri"], content_type
+        return self._handle_error(resp)
 
     @staticmethod
     def admin_login(
