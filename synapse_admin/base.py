@@ -31,6 +31,11 @@ from stat import S_IREAD, S_IWRITE
 from typing import Tuple, Any, Union
 from urllib.parse import quote
 
+USER_MEDIA_ORDER = {
+    "media_id", "upload_name", "created_ts", "last_access_ts",
+    "media_length", "media_type", "quarantined_by", "safe_from_quarantine"
+}
+
 
 class SynapseException(Exception):
     """Error returned from the Admin API"""
@@ -590,11 +595,16 @@ class Admin():
         Returns:
             Tuple[bool, dict]: (False, response JSON) when suppress_exception is True
         """
-        data = resp.json()
+        try:
+            data = resp.json()
+        except ValueError:
+            data = {"errcode": f"HTTP_{resp.status_code}", "error": resp.text}
         if self.suppress_exception:
             return False, data
-        else:
-            raise SynapseException(data["errcode"], data["error"])
+        raise SynapseException(
+            data.get("errcode", f"HTTP_{resp.status_code}"),
+            data.get("error", resp.text),
+        )
 
     def admin_patterns(self, path: str, version: int = 1) -> str:
         """Constructing an admin API endpoint url
@@ -628,8 +638,8 @@ class Admin():
 class Client(httpx.Client):
     """Some custom behavior based on httpx.Client"""
 
-    def delete(self, url: str, json: dict = None) -> httpx.Response:
-        """Allow a DELETE request to include a JSON body
+    def delete(self, url: str, json: dict = None, **kwargs: Any) -> httpx.Response:
+        """Allow a DELETE request to include a JSON body and extra httpx kwargs
 
         Args:
             url (str): URL of the API endpoint.
@@ -639,9 +649,8 @@ class Client(httpx.Client):
             httpx.Response
         """
         if json is not None:
-            return self.request("DELETE", url, json=json)
-        else:
-            return self.request("DELETE", url)
+            return self.request("DELETE", url, json=json, **kwargs)
+        return self.request("DELETE", url, **kwargs)
 
 
 class HTTPConnection():
