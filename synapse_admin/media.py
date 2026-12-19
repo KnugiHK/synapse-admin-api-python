@@ -29,8 +29,8 @@ class Media(Admin):
     Wapper class for admin API for media management
 
     Reference:
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/statistics.md
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/media_admin_api.md
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/statistics.md
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/media_admin_api.md
     """
 
     order = {"user_id", "displayname", "media_length", "media_count"}
@@ -62,6 +62,7 @@ class Media(Admin):
         self.protect = self.protect_media
         self.unprotect = self.unprotect_media
         self.delete = self.delete_media
+        self.database_rooms = self.largest_rooms
 
     def statistics(
         self,
@@ -75,7 +76,7 @@ class Media(Admin):
     ) -> Contents:
         """Query the media usage statistics
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/statistics.md#users-media-usage-statistics
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/statistics.md#users-media-usage-statistics
 
         Args:
             _from (int, optional): equivalent to "from". Defaults to None.
@@ -89,17 +90,11 @@ class Media(Admin):
         Returns:
             Contents: list of media usage per user
         """
-        if forward:
-            optional_str = "dir=f"
-        else:
-            optional_str = "dir=b"
-
+        params = {"dir": "f" if forward else "b"}
         if _from is not None:
-            optional_str += f"&from={_from}"
-
+            params["from"] = _from
         if limit is not None:
-            optional_str += f"&limit={limit}"
-
+            params["limit"] = limit
         if orderby is not None:
             if not isinstance(orderby, str):
                 raise TypeError(
@@ -111,27 +106,86 @@ class Media(Admin):
                     "Argument 'orderby' must be included in Media.order, "
                     "for details please read documentation."
                 )
-            optional_str += f"&orderby={orderby}"
-
-        if from_ts:
-            optional_str += f"&from_ts={from_ts}"
-
-        if until_ts:
-            optional_str += f"&until_ts={until_ts}"
-
-        if search:
-            optional_str += f"&search_term={search}"
+            params["order_by"] = orderby
+        if from_ts is not None:
+            params["from_ts"] = from_ts
+        if until_ts is not None:
+            params["until_ts"] = until_ts
+        if search is not None:
+            params["search_term"] = search
 
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/statistics/users/media?{optional_str}", 1),
+            self.admin_patterns("/statistics/users/media", 1),
+            params=params,
         )
-        data = resp.json()
-        return Contents(
-            data["users"],
-            data["total"],
-            data.get("next_token", None)
+        if resp.status_code == 200:
+            data = resp.json()
+            return Contents(
+                data["users"],
+                data["total"],
+                data.get("next_token", None)
+            )
+        return self._handle_error(resp)
+
+    def largest_rooms(self) -> list:
+        """Get the 10 largest rooms by estimated database size (PostgreSQL only)
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/statistics.md#get-largest-rooms-by-size-in-database
+
+        Returns:
+            list: list of dicts with room_id and estimated_size
+        """
+        resp = self.connection.request(
+            "GET",
+            self.admin_patterns("/statistics/database/rooms", 1),
         )
+        if resp.status_code == 200:
+            return resp.json()["rooms"]
+        return self._handle_error(resp)
+
+    def query_media(self, server_name: str, mediaid: str) -> dict:
+        """Query information about a piece of local or cached remote media
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/media_admin_api.md#query-a-piece-of-media-by-id
+
+        Args:
+            server_name (str): origin server name of the media
+            mediaid (str): media ID or mxc:// URI
+
+        Returns:
+            dict: media_info object describing the media
+        """
+        mediaid = self.extract_media_id(mediaid)
+        encoded_server = self.quote_path(server_name)
+        encoded_media = self.quote_path(mediaid)
+        resp = self.connection.request(
+            "GET",
+            self.admin_patterns(f"/media/{encoded_server}/{encoded_media}", 1),
+        )
+        if resp.status_code == 200:
+            return resp.json()["media_info"]
+        return self._handle_error(resp)
+
+    def quarantine_changes(self, _from: int = 0) -> dict:
+        """List quarantined/unquarantined media changes (max 100 per page)
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/media_admin_api.md#listing-quarantined-media-changes
+
+        Args:
+            _from (int, optional): pagination token from previous next_batch. Defaults to 0. # noqa: E501
+
+        Returns:
+            dict: raw response dict containing next_batch and changes
+        """
+        resp = self.connection.request(
+            "GET",
+            self.admin_patterns("/media/quarantine_changes", 1),
+            params={"from": _from},
+        )
+        if resp.status_code == 200:
+            return resp.json()
+        return self._handle_error(resp)
 
     def list_media(self, roomid: str) -> ListOfMedia:
         """List all media in a specific room
@@ -320,7 +374,12 @@ class Media(Admin):
             If remote is False returns Contents: a list of deleted media
             If remote is True returns int: number of deleted media
         """
-        if mediaid and (timestamp or size_gt or keep_profiles):
+        has_condition = (
+            timestamp is not None
+            or size_gt is not None
+            or keep_profiles is not None
+        )
+        if mediaid and has_condition:
             raise ValueError(
                 "Argument mediaid cannot be mixed with "
                 "timestamp, size_gt and keep_profiles"
@@ -332,7 +391,7 @@ class Media(Admin):
                     "WARNING! argument mediaid is "
                     "ignored when remote is True"
                 )
-            return self.purge_remote_media(Utility.get_current_time())
+            return self.purge_remote_media(timestamp)
 
         if mediaid:
             if isinstance(mediaid, str):
@@ -346,9 +405,7 @@ class Media(Admin):
                         deleted.append(mediaid)
                 return deleted
 
-        if timestamp or size_gt or keep_profiles:
-            if timestamp is None:
-                timestamp = Utility.get_current_time()
+        if has_condition:
             if keep_profiles is None:
                 keep_profiles = True
             if size_gt is None:
@@ -398,65 +455,66 @@ class Media(Admin):
 
     def delete_local_media_by_condition(
         self,
-        timestamp: int = Utility.get_current_time(),
+        timestamp: int = None,
         size_gt: int = 0,
         keep_profiles: bool = True,
         server_name: str = None
     ) -> Contents:
         """Delete local media with condition
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/media_admin_api.md#delete-local-media-by-date-or-size
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/media_admin_api.md#delete-local-media-by-date-or-size
 
         Args:
-            timestamp (int, optional): delete media sent before this timestamp. Defaults to Utility.get_current_time() (current time). # noqa: E501
-            size_gt (int, optional): delete media in which their size are greater than this size in bytes. Defaults to None.
+            timestamp (int, optional): delete media sent before this timestamp in ms. Defaults to current time at call. # noqa: E501
+            size_gt (int, optional): delete media whose size is greater than this size in bytes. Defaults to 0.
             keep_profiles (bool, optional): whether to keep profiles media or not. Defaults to True.
-            server_name (str, optional): the source of the media. Defaults to your local server name (None).
+            server_name (str, optional): deprecated/unused server name parameter. Defaults to None.
 
         Returns:
             Contents: a list of deleted media
         """
-        if server_name is None:
-            server_name = self.server_addr
-
-        optional_str = ""
-        if keep_profiles:
-            optional_str += "&keep_profiles=true"
+        if timestamp is None:
+            timestamp = Utility.get_current_time()
 
         if size_gt < 0:
             raise ValueError("Argument 'size_gt' must be a positive integer")
-        if not isinstance(timestamp, int):
+        if isinstance(timestamp, bool) or not isinstance(timestamp, int):
             raise TypeError("Argument 'timestamp' must be an integer")
 
+        params = {
+            "before_ts": timestamp,
+            "size_gt": size_gt,
+            "keep_profiles": Utility.get_bool(keep_profiles),
+        }
         resp = self.connection.request(
             "POST",
-            self.admin_patterns(
-                f"/media/delete?before_ts={timestamp}"
-                f"&size_gt={size_gt}{optional_str}", 1
-            ),
+            self.admin_patterns("/media/delete", 1),
+            params=params,
             json={},
         )
-        data = resp.json()
-        return Contents(data["deleted_media"], data["total"])
+        if resp.status_code == 200:
+            data = resp.json()
+            return Contents(data["deleted_media"], data["total"])
+        return self._handle_error(resp)
 
     def delete_media_by_user(
         self,
         userid: str,
         limit: int = 100,
         _from: int = 0,
-        order_by: int = None,
+        order_by: str = None,
         _dir: str = "f"
     ) -> Contents:
         """Delete local media uploaded by a specific user
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/user_admin_api.md#delete-media-uploaded-by-a-user
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/user_admin_api.md#list-media-uploaded-by-a-user
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#delete-media-uploaded-by-a-user
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#list-media-uploaded-by-a-user
 
         Args:
             userid (str): the user you want to delete their uploaded media
             limit (int, optional): equivalent to "limit". Defaults to 100.
             _from (int, optional): equivalent to "from". Defaults to 0.
-            order_by (int, optional): equivalent to "order_by". Defaults to None. # noqa: E501
+            order_by (str, optional): equivalent to "order_by". Defaults to None. # noqa: E501
             _dir (str, optional): equivalent to "dir". Defaults to "f".
 
         Returns:
@@ -484,37 +542,31 @@ class Media(Admin):
 
     def purge_remote_media(
         self,
-        timestamp: int = Utility.get_current_time()
+        timestamp: int = None
     ) -> int:
         """Purge remote homeserver media
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/media_admin_api.md#purge-remote-media-api
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/media_admin_api.md#purge-remote-media-api
 
         Args:
-            timestamp (int, optional): timestamp in millisecond. Defaults to Utility.get_current_time(). # noqa: E501
+            timestamp (int, optional): timestamp in millisecond. Defaults to current time at call. # noqa: E501
 
         Returns:
-            list: number of deleted media
+            int: number of deleted media
         """
-        if not isinstance(timestamp, int):
+        if timestamp is None:
+            timestamp = Utility.get_current_time()
+        if isinstance(timestamp, bool) or not isinstance(timestamp, int):
             raise TypeError(
                 "Argument 'timestamp' should be an "
                 f"int but not {type(timestamp)}"
             )
         resp = self.connection.request(
             "POST",
-            self.admin_patterns(
-                "/purge_media_cache?"
-                f"before_ts={timestamp}",
-                1
-            ),
+            self.admin_patterns("/purge_media_cache", 1),
+            params={"before_ts": timestamp},
             json={},
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["deleted"]
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["deleted"]
+        return self._handle_error(resp)
