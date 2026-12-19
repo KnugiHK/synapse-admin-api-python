@@ -1239,9 +1239,10 @@ class _Device(Admin):
             list: list of active devices
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/users/{userid}/devices", 2)
+            self.admin_patterns(f"/users/{encoded_user}/devices", 2)
         )
         if resp.status_code == 200:
             return resp.json()["devices"]
@@ -1260,9 +1261,10 @@ class _Device(Admin):
             bool: True on HTTP 200, or (False, error_dict) when suppressed
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "POST",
-            self.admin_patterns(f"/users/{userid}/devices", 2),
+            self.admin_patterns(f"/users/{encoded_user}/devices", 2),
             json={"device_id": device_id}
         )
         if resp.status_code == 200:
@@ -1287,9 +1289,13 @@ class _Device(Admin):
             device = device[0]
 
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
+        encoded_device = self.quote_path(device)
         resp = self.connection.request(
             "DELETE",
-            self.admin_patterns(f"/users/{userid}/devices/{device}", 2)
+            self.admin_patterns(
+                f"/users/{encoded_user}/devices/{encoded_device}", 2
+            )
         )
         if resp.status_code == 200:
             return True
@@ -1308,9 +1314,10 @@ class _Device(Admin):
             bool: success or not
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "POST",
-            self.admin_patterns(f"/users/{userid}/delete_devices", 2),
+            self.admin_patterns(f"/users/{encoded_user}/delete_devices", 2),
             json={"devices": devices}
         )
         if resp.status_code == 200:
@@ -1330,9 +1337,13 @@ class _Device(Admin):
             dict: dict including last seen IP address and other information
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
+        encoded_device = self.quote_path(device)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/users/{userid}/devices/{device}", 2)
+            self.admin_patterns(
+                f"/users/{encoded_user}/devices/{encoded_device}", 2
+            )
         )
         if resp.status_code == 200:
             return resp.json()
@@ -1352,9 +1363,13 @@ class _Device(Admin):
             bool: success or not
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
+        encoded_device = self.quote_path(device)
         resp = self.connection.request(
             "PUT",
-            self.admin_patterns(f"/users/{userid}/devices/{device}", 2),
+            self.admin_patterns(
+                f"/users/{encoded_user}/devices/{encoded_device}", 2
+            ),
             json={"display_name": display_name}
         )
         if resp.status_code == 200:
@@ -1399,9 +1414,10 @@ class _RegistrationTokens(Admin):
         Returns:
             dict: details of the token
         """
+        encoded_token = self.quote_path(token)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/registration_tokens/{token}", 1),
+            self.admin_patterns(f"/registration_tokens/{encoded_token}", 1),
         )
         if resp.status_code == 200:
             return resp.json()
@@ -1470,9 +1486,10 @@ class _RegistrationTokens(Admin):
         if expiry_time is not _UNSET:
             body["expiry_time"] = expiry_time
 
+        encoded_token = self.quote_path(token)
         resp = self.connection.request(
             "PUT",
-            self.admin_patterns(f"registration_tokens/{token}", 1),
+            self.admin_patterns(f"registration_tokens/{encoded_token}", 1),
             json=body
         )
         if resp.status_code == 200:
@@ -1493,9 +1510,10 @@ class _RegistrationTokens(Admin):
         Returns:
             bool: whether the deletion is successful or not
         """
+        encoded_token = self.quote_path(token)
         resp = self.connection.request(
             "DELETE",
-            self.admin_patterns(f"registration_tokens/{token}", 1),
+            self.admin_patterns(f"registration_tokens/{encoded_token}", 1),
         )
         if resp.status_code == 200:
             return True

@@ -170,9 +170,10 @@ class Room(Admin):
             dict: a dict containing the room's details
         """
         roomid = self.validate_room(roomid)
+        encoded_room = self.quote_path(roomid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/rooms/{roomid}", 1),
+            self.admin_patterns(f"/rooms/{encoded_room}", 1),
         )
         if resp.status_code == 200:
             return resp.json()
@@ -190,9 +191,10 @@ class Room(Admin):
             Contents: a list of members
         """
         roomid = self.validate_room(roomid)
+        encoded_room = self.quote_path(roomid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/rooms/{roomid}/members", 1),
+            self.admin_patterns(f"/rooms/{encoded_room}/members", 1),
         )
         if resp.status_code == 200:
             data = resp.json()
@@ -289,9 +291,10 @@ class Room(Admin):
         if force_purge is not None:
             data["force_purge"] = force_purge
 
+        encoded_room = self.quote_path(roomid)
         resp = self.connection.request(
             "DELETE",
-            self.admin_patterns(f"/rooms/{roomid}", 1),
+            self.admin_patterns(f"/rooms/{encoded_room}", 1),
             json=data,
         )
         if resp.status_code == 200:
@@ -382,12 +385,13 @@ class Room(Admin):
             list: a list of state events
         """
         roomid = self.validate_room(roomid)
+        encoded_room = self.quote_path(roomid)
         params = {}
         if type is not None:
             params["type"] = type
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/rooms/{roomid}/state", 1),
+            self.admin_patterns(f"/rooms/{encoded_room}/state", 1),
             params=params,
         )
         if resp.status_code == 200:
@@ -515,9 +519,13 @@ class Room(Admin):
             dict: a dict with event context
         """
         roomid = self.validate_room(roomid)
+        encoded_room = self.quote_path(roomid)
+        encoded_event = self.quote_path(event_id)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/rooms/{roomid}/context/{event_id}", 1),
+            self.admin_patterns(
+                f"/rooms/{encoded_room}/context/{encoded_event}", 1
+            ),
         )
         if resp.status_code == 200:
             return resp.json()
@@ -561,9 +569,10 @@ class Room(Admin):
         if force_purge is not None:
             data["force_purge"] = force_purge
 
+        encoded_room = self.quote_path(roomid)
         resp = self.connection.request(
             "DELETE",
-            self.admin_patterns(f"/rooms/{roomid}", 2),
+            self.admin_patterns(f"/rooms/{encoded_room}", 2),
             json=data,
         )
         if resp.status_code == 200:
@@ -610,9 +619,10 @@ class Room(Admin):
             dict: a dict with room deletion status
         """
         roomid = self.validate_room(roomid)
+        encoded_room = self.quote_path(roomid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/rooms/{roomid}/delete_status", 2),
+            self.admin_patterns(f"/rooms/{encoded_room}/delete_status", 2),
         )
         if resp.status_code == 200:
             return resp.json()["results"]
@@ -629,9 +639,10 @@ class Room(Admin):
         Returns:
             dict: a dict with room deletion status
         """
+        encoded_delete = self.quote_path(deleteid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/rooms/delete_status/{deleteid}", 2),
+            self.admin_patterns(f"/rooms/delete_status/{encoded_delete}", 2),
         )
         if resp.status_code == 200:
             return resp.json()
@@ -650,9 +661,10 @@ class Room(Admin):
             bool: whether the room is blocked or not
         """
         roomid = self.validate_room(roomid)
+        encoded_room = self.quote_path(roomid)
         resp = self.connection.request(
             "PUT",
-            self.admin_patterns(f"/rooms/{roomid}/block", 1),
+            self.admin_patterns(f"/rooms/{encoded_room}/block", 1),
             json={"block": blocked}
         )
         if resp.status_code == 200:
@@ -671,9 +683,10 @@ class Room(Admin):
             bool: whether the room is blocked or not
         """
         roomid = self.validate_room(roomid)
+        encoded_room = self.quote_path(roomid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/rooms/{roomid}/block", 1)
+            self.admin_patterns(f"/rooms/{encoded_room}/block", 1)
         )
         if resp.status_code == 200:
             # TBD: whether return the user_id in the response.
