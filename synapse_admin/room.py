@@ -20,10 +20,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE."""
 
-from synapse_admin.base import Admin, SynapseException, Contents
+import json
+from synapse_admin.base import Admin, SynapseException, Contents, Utility
 from synapse_admin import User
 from synapse_admin.client import ClientAPI
-from typing import NamedTuple
+from typing import NamedTuple, Union
 
 
 class Room(Admin):
@@ -31,13 +32,11 @@ class Room(Admin):
     Wapper class for admin API for room management
 
     Reference:
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/rooms.md
-        https://github.com/matrix-org/synapse/blob/master/docs/admin_api/shutdown_room.md
-        https://github.com/matrix-org/synapse/blob/master/docs/admin_api/purge_room.md
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/rooms.md
     """
 
     order = {
-        "alphabetical", "size", "name", "canonical_alias",
+        "name", "canonical_alias",
         "joined_members", "joined_local_members", "version",
         "creator", "encryption", "federatable", "public",
         "join_rules", "guest_access", "history_visibility", "state_events"
@@ -91,34 +90,41 @@ class Room(Admin):
         _from: int = None,
         limit: int = None,
         orderby: str = None,
-        recent_first: bool = True,
-        search: str = None
+        recent_first: bool = False,
+        search: str = None,
+        public_rooms: bool = None,
+        empty_rooms: bool = None,
+        _dir: str = None
     ) -> Contents:
         """List all local rooms
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/rooms.md#list-room-api
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/rooms.md#list-room-api
 
         Args:
             _from (int, optional): equivalent to "from". Defaults to None.
             limit (int, optional): equivalent to "limit". Defaults to None.
             orderby (str, optional): equivalent to "order_by". Defaults to None.
-            recent_first (bool, optional): equivalent to "dir", True to f False to b. Defaults to True. # noqa: E501
+            recent_first (bool, optional): equivalent to "dir", True for "b" and False for "f". Defaults to False. # noqa: E501
             search (str, optional): equivalent to "search_term". Defaults to None.
+            public_rooms (bool, optional): filter by public rooms. Defaults to None (no filter). # noqa: E501
+            empty_rooms (bool, optional): filter by empty rooms. Defaults to None (no filter). # noqa: E501
+            _dir (str, optional): explicit sort direction ("f" or "b"). Overrides recent_first when set. Defaults to None. # noqa: E501
 
         Returns:
-            Contents: list of room
+            Contents: list of rooms
         """
-        if recent_first:
-            optional_str = "dir=b"
+        if _dir is not None:
+            if _dir not in ("f", "b"):
+                raise ValueError("Argument '_dir' must be 'f' or 'b'")
+            direction = _dir
         else:
-            optional_str = "dir=f"
+            direction = "b" if recent_first else "f"
 
+        params = {"dir": direction}
         if _from is not None:
-            optional_str += f"&from={_from}"
-
+            params["from"] = _from
         if limit is not None:
-            optional_str += f"&limit={limit}"
-
+            params["limit"] = limit
         if orderby is not None:
             if not isinstance(orderby, str):
                 raise TypeError(
@@ -130,32 +136,32 @@ class Room(Admin):
                     "Argument 'orderby' must be included in Room.order, "
                     "for details please read documentation."
                 )
-            optional_str += f"&orderby={orderby}"
-
+            params["order_by"] = orderby
         if search:
-            optional_str += f"&search_term={search}"
+            params["search_term"] = search
+        if public_rooms is not None:
+            params["public_rooms"] = Utility.get_bool(public_rooms)
+        if empty_rooms is not None:
+            params["empty_rooms"] = Utility.get_bool(empty_rooms)
 
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/rooms?{optional_str}", 1),
+            self.admin_patterns("/rooms", 1),
+            params=params,
         )
-        data = resp.json()
         if resp.status_code == 200:
+            data = resp.json()
             return Contents(
                 data["rooms"],
                 data["total_rooms"],
                 data.get("next_batch", None)
             )
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def details(self, roomid: str) -> dict:
         """Query a room
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/rooms.md#room-details-api
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/rooms.md#room-details-api
 
         Args:
             roomid (str): the room you want to query
@@ -180,7 +186,7 @@ class Room(Admin):
     def list_members(self, roomid: str) -> Contents:
         """List all members in the room
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/rooms.md#room-members-api
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/rooms.md#room-members-api
 
         Args:
             roomid (str): the room you want to query
@@ -302,54 +308,20 @@ class Room(Admin):
             else:
                 raise SynapseException(data["errcode"], data["error"])
 
-    def delete_old(
-        self,
-        roomid: str,
-        new_room_userid: str = None,
-        new_room_name: str = None,
-        message: str = None,
-        block: bool = False,
-        purge: bool = True
-    ):
-        """Old room deletion method. Use the new one."""
-        roomid = self.validate_room(roomid)
-
-        data = {"block": block, "purge": purge}
-        if new_room_userid is not None:
-            new_room_userid = self.validate_username(new_room_userid)
-            data["new_room_user_id"] = new_room_userid
-        if new_room_name is not None:
-            data["room_name"] = new_room_name
-        if message is not None:
-            data["message"] = message
-
-        resp = self.connection.request(
-            "POST",
-            self.admin_patterns(f"/rooms/{roomid}/delete", 1),
-            json=data
-        )
-        data = resp.json()
-        if resp.status_code == 200:
-            return data
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
-
     def set_admin(self, roomid: str, userid: str = None) -> bool:
         """Set a member to be the admin in the room
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/rooms.md#make-room-admin-api
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/rooms.md#make-room-admin-api
 
         Args:
-            roomid (str): the room you want to grant admin privilege to the user # noqa: E501
+            roomid (str): the room ID or alias to grant admin privilege in # noqa: E501
             userid (str, optional): the user you wanted them as an admin in the room. Defaults to None (self).
 
         Returns:
             bool: The modification is successful or not
         """
-        roomid = self.validate_room(roomid)
+        roomid = self.validate_room_or_alias(roomid)
+        encoded_room = self.quote_path(roomid)
         if userid is not None:
             userid = self.validate_username(userid)
             body = {"user_id": userid}
@@ -357,138 +329,188 @@ class Room(Admin):
             body = {}
         resp = self.connection.request(
             "POST",
-            self.admin_patterns(f"/rooms/{roomid}/make_room_admin", 1),
+            self.admin_patterns(f"/rooms/{encoded_room}/make_room_admin", 1),
             json=body
         )
-        data = resp.json()
         if resp.status_code == 200:
             return True
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
-
-    def purge_room(self, roomid):
-        """Purge a room. Removed in Synapse 1.42.0
-
-        https://github.com/matrix-org/synapse/blob/3bcd525b46678ff228c4275acad47c12974c9a33/docs/admin_api/purge_room.md
-        """
-        roomid = self.validate_room(roomid)
-        resp = self.connection.request(
-            "POST",
-            self.admin_patterns("/purge_room", 1),
-            json={"room_id": roomid}
-        )
-        data = resp.json()
-        if "errcode" in data and data["errcode"] == "M_UNRECOGNIZED":
-            raise NotImplementedError(
-                "This admin API has been removed in your homeserver"
-            )
-        return data
-
-    def shutdown_room(
-        self,
-        roomid,
-        new_room_userid,
-        new_room_name=None,
-        message=None
-    ):
-        """Shut down a room. Removed in Synapse 1.42.0
-
-        https://github.com/matrix-org/synapse/blob/3bcd525b46678ff228c4275acad47c12974c9a33/docs/admin_api/shutdown_room.md
-        """
-        roomid = self.validate_room(roomid)
-        new_room_userid = self.validate_username(new_room_userid)
-        data = {"new_room_user_id": new_room_userid}
-
-        if new_room_name is not None:
-            data["room_name"] = new_room_name
-        if message is not None:
-            data["message"] = message
-
-        resp = self.connection.request(
-            "POST",
-            self.admin_patterns(f"/shutdown_room/{roomid}", 1),
-            json=data,
-        )
-        data = resp.json()
-        if "errcode" in data and data["errcode"] == "M_UNRECOGNIZED":
-            raise NotImplementedError(
-                "This admin API has been removed in your homeserver"
-            )
-        return data
+        return self._handle_error(resp)
 
     def forward_extremities_check(self, roomid: str) -> Contents:
         """Query forward extremities in a room
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/rooms.md#check-for-forward-extremities
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/rooms.md#check-for-forward-extremities
 
         Args:
-            roomid (str): the room you want to query
+            roomid (str): the room ID or alias you want to query
 
         Returns:
             Contents: a list of forward extremities
         """
-        roomid = self.validate_room(roomid)
+        roomid = self.validate_room_or_alias(roomid)
+        encoded_room = self.quote_path(roomid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/rooms/{roomid}/forward_extremities", 1)
+            self.admin_patterns(f"/rooms/{encoded_room}/forward_extremities", 1)
         )
-        data = resp.json()
-        return Contents(data["results"], data["count"])
+        if resp.status_code == 200:
+            data = resp.json()
+            return Contents(data["results"], data["count"])
+        return self._handle_error(resp)
 
     def forward_extremities_delete(self, roomid: str) -> int:
         """Delete forward extremities in a room (Do not use this method when writing automated script)
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/rooms.md#deleting-forward-extremities
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/rooms.md#deleting-forward-extremities
 
         Args:
-            roomid (str): the room you want the forward extremities to be deleted # noqa: E501
+            roomid (str): the room ID or alias whose forward extremities should be deleted # noqa: E501
 
         Returns:
             int: number of forward extremities deleted
         """
-        roomid = self.validate_room(roomid)
+        roomid = self.validate_room_or_alias(roomid)
+        encoded_room = self.quote_path(roomid)
         resp = self.connection.request(
             "DELETE",
-            self.admin_patterns(f"/rooms/{roomid}/forward_extremities", 1)
+            self.admin_patterns(f"/rooms/{encoded_room}/forward_extremities", 1)
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["deleted"]
-        else:
-            # Synapse bug: Internal server error
-            # raise if the room does not exist
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["deleted"]
+        return self._handle_error(resp)
 
-    def get_state(self, roomid: str) -> list:
+    def get_state(self, roomid: str, type: str = None) -> list:
         """Query the room state
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/rooms.md#room-state-api
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/rooms.md#room-state-api
 
         Args:
             roomid (str): the room you want to query
+            type (str, optional): filter state events by event type. Defaults to None.
 
         Returns:
-            list: a list of state
+            list: a list of state events
         """
         roomid = self.validate_room(roomid)
+        params = {}
+        if type is not None:
+            params["type"] = type
         resp = self.connection.request(
             "GET",
             self.admin_patterns(f"/rooms/{roomid}/state", 1),
+            params=params,
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["state"]
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["state"]
+        return self._handle_error(resp)
+
+    def messages(
+        self,
+        roomid: str,
+        _from: str,
+        to: str = None,
+        limit: int = 10,
+        filter: Union[str, dict] = None,
+        _dir: str = "f"
+    ) -> dict:
+        """Fetch messages in a room within a given window
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/rooms.md#room-messages-api
+
+        Args:
+            roomid (str): the room ID to fetch messages from
+            _from (str): pagination token to start returning events from
+            to (str, optional): pagination token to stop returning events at. Defaults to None. # noqa: E501
+            limit (int, optional): maximum number of events to return. Defaults to 10.
+            filter (Union[str, dict], optional): JSON-encoded RoomEventFilter string or dict. Defaults to None. # noqa: E501
+            _dir (str, optional): direction ("f" or "b"). Defaults to "f".
+
+        Returns:
+            dict: raw response dict containing chunk, start, end, state
+        """
+        if _dir not in ("f", "b"):
+            raise ValueError("Argument '_dir' must be 'f' or 'b'")
+        roomid = self.validate_room(roomid)
+        encoded_room = self.quote_path(roomid)
+        params = {"from": _from, "limit": limit, "dir": _dir}
+        if to is not None:
+            params["to"] = to
+        if filter is not None:
+            params["filter"] = json.dumps(filter) if isinstance(filter, dict) else filter
+        resp = self.connection.request(
+            "GET",
+            self.admin_patterns(f"/rooms/{encoded_room}/messages", 1),
+            params=params,
+        )
+        if resp.status_code == 200:
+            return resp.json()
+        return self._handle_error(resp)
+
+    def timestamp_to_event(self, roomid: str, ts: int, _dir: str = "f") -> dict:
+        """Find the event closest to a given timestamp in a room
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/rooms.md#room-timestamp-to-event-api
+
+        Args:
+            roomid (str): the room ID to query
+            ts (int): timestamp in milliseconds since Unix epoch
+            _dir (str, optional): direction ("f" or "b"). Defaults to "f".
+
+        Returns:
+            dict: raw response dict containing event_id and origin_server_ts
+        """
+        if isinstance(ts, bool) or not isinstance(ts, int):
+            raise TypeError(f"Argument 'ts' must be an int not a {type(ts)}")
+        if _dir not in ("f", "b"):
+            raise ValueError("Argument '_dir' must be 'f' or 'b'")
+        roomid = self.validate_room(roomid)
+        encoded_room = self.quote_path(roomid)
+        resp = self.connection.request(
+            "GET",
+            self.admin_patterns(f"/rooms/{encoded_room}/timestamp_to_event", 1),
+            params={"ts": ts, "dir": _dir},
+        )
+        if resp.status_code == 200:
+            return resp.json()
+        return self._handle_error(resp)
+
+    def hierarchy(
+        self,
+        roomid: str,
+        _from: str = None,
+        limit: int = None,
+        max_depth: int = None
+    ) -> dict:
+        """Fetch the space/room hierarchy for a given room or space
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/rooms.md#admin-space-hierarchy-endpoint
+
+        Args:
+            roomid (str): the root room or space ID
+            _from (str, optional): pagination token. Defaults to None.
+            limit (int, optional): maximum number of rooms to return. Defaults to None.
+            max_depth (int, optional): maximum recursion depth. Defaults to None.
+
+        Returns:
+            dict: raw response dict containing rooms and optional next_batch
+        """
+        roomid = self.validate_room(roomid)
+        encoded_room = self.quote_path(roomid)
+        params = {}
+        if _from is not None:
+            params["from"] = _from
+        if limit is not None:
+            params["limit"] = limit
+        if max_depth is not None:
+            params["max_depth"] = max_depth
+        resp = self.connection.request(
+            "GET",
+            self.admin_patterns(f"/rooms/{encoded_room}/hierarchy", 1),
+            params=params,
+        )
+        if resp.status_code == 200:
+            return resp.json()
+        return self._handle_error(resp)
 
     def event_context(self, roomid: str, event_id: str) -> dict:
         """Query the context of an event
@@ -528,7 +550,7 @@ class Room(Admin):
     ) -> str:
         """Delete a room asynchronously
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/rooms.md#version-2-new-version
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/rooms.md#version-2-new-version
 
         Args:
             roomid (str): the room you want to delete
@@ -540,7 +562,7 @@ class Room(Admin):
             force_purge (bool, optional): equivalent to "force_purge". Defaults to None.
 
         Returns:
-            dict: a dict containing kicked_users, failed_tokick_users, local_aliases, new_room_id
+            str: delete_id for the asynchronous room deletion job
         """
         roomid = self.validate_room(roomid)
         data = {"block": block, "purge": purge}
