@@ -35,7 +35,7 @@ class ClientAPI(Admin):
         https://github.com/matrix-org/matrix-python-sdk/blob/master/matrix_client/api.py#L527
     """
 
-    BASE_PATH = "/_matrix/client/r0"
+    BASE_PATH = "/_matrix/client/v3"
 
     def __init__(
         self,
@@ -185,7 +185,7 @@ class ClientAPI(Admin):
 
         resp = self.connection.request(
             "POST",
-            "/_matrix/media/r0/upload",
+            "/_matrix/media/v3/upload",
             content=attachment,
             headers={"Content-Type": content_type}
         )
@@ -253,10 +253,13 @@ class ClientAPI(Admin):
                         host,
                         port,
                         access_token,
-                        protocol
+                        protocol,
+                        suppress_exception=suppress_exception
                     ).query(username)
-                    if "errcode" not in resp:
+                    if isinstance(resp, dict) and "errcode" not in resp:
                         return data["access_token"]
+                    elif isinstance(resp, tuple):
+                        data = resp[1]
                     else:
                         data = resp
                 else:
