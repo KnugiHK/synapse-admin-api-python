@@ -359,14 +359,9 @@ class Management(Admin):
             self.admin_patterns(f"/purge_history/{roomid}", 1),
             json=data
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["purge_id"]
-        else:
-            if self.suppress_exception:
-                return False, data["errcode"], data["error"]
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["purge_id"]
+        return self._handle_error(resp)
 
     def purge_history_status(self, purge_id: str) -> str:
         """Query the purge job status
@@ -383,14 +378,9 @@ class Management(Admin):
             "GET",
             self.admin_patterns(f"/purge_history_status/{purge_id}", 1)
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["status"]
-        else:
-            if self.suppress_exception:
-                return False, data["errcode"], data["error"]
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["status"]
+        return self._handle_error(resp)
 
     def event_reports(
         self,
@@ -457,14 +447,9 @@ class Management(Admin):
             "GET",
             self.admin_patterns(f"/event_reports/{reportid}", 1)
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data
-        else:
-            if self.suppress_exception:
-                return False, data["errcode"], data["error"]
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()
+        return self._handle_error(resp)
 
     def delete_event_report(self, reportid: int) -> bool:
         """Delete a specific event report
@@ -730,14 +715,10 @@ class Management(Admin):
             "GET",
             self.admin_patterns("/background_updates/status", 1)
         )
-        data = resp.json()
         if resp.status_code == 200:
+            data = resp.json()
             return data["enabled"], data["current_updates"]
-        else:
-            if self.suppress_exception:
-                return False, data["errcode"], data["error"]
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def background_updates_enabled(self) -> bool:
         """Check whether background updates are currently enabled
@@ -771,14 +752,9 @@ class Management(Admin):
             self.admin_patterns("/background_updates/enabled", 1),
             json={"enabled": enabled}
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["enabled"]
-        else:
-            if self.suppress_exception:
-                return False, data["errcode"], data["error"]
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["enabled"]
+        return self._handle_error(resp)
 
     def background_updates_run(
         self,
@@ -862,18 +838,14 @@ class Management(Admin):
             self.admin_patterns("/federation/destinations", 1),
             params=params
         )
-        data = resp.json()
         if resp.status_code == 200:
+            data = resp.json()
             return Contents(
                 data["destinations"],
                 data["total"],
                 data.get("next_token", None)
             )
-        else:
-            if self.suppress_exception:
-                return False, data["errcode"], data["error"]
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def _federation_list(self, destination: str) -> dict:
         """Query the retry timing details of a specific remote server
@@ -890,14 +862,9 @@ class Management(Admin):
             "GET",
             self.admin_patterns(f"/federation/destinations/{destination}", 1)
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data
-        else:
-            if self.suppress_exception:
-                return False, data["errcode"], data["error"]
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()
+        return self._handle_error(resp)
 
     def reset_connection(self, destination: str) -> bool:
         """Reset the connection timeout for a specific destination
@@ -920,12 +887,7 @@ class Management(Admin):
         )
         if resp.status_code == 200:
             return True
-        else:
-            data = resp.json()
-            if self.suppress_exception:
-                return False, data["errcode"], data["error"]
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def federation_room(
         self,
@@ -955,15 +917,11 @@ class Management(Admin):
             ),
             params={"from": _from, "limit": limit, "dir": _dir}
         )
-        data = resp.json()
         if resp.status_code == 200:
+            data = resp.json()
             return Contents(
                 data["rooms"],
                 data["total"],
                 data.get("next_token", None)
             )
-        else:
-            if self.suppress_exception:
-                return False, data["errcode"], data["error"]
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
