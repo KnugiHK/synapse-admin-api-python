@@ -20,7 +20,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE."""
 
-from synapse_admin.base import Admin, SynapseException, Utility, Contents
+from synapse_admin.base import (
+    Admin, SynapseException, Utility, Contents, USER_MEDIA_ORDER
+)
 from typing import NamedTuple, Union
 
 
@@ -72,7 +74,8 @@ class Media(Admin):
         from_ts: int = None,
         until_ts: int = None,
         search: str = None,
-        forward: bool = False
+        forward: bool = True,
+        _dir: str = None
     ) -> Contents:
         """Query the media usage statistics
 
@@ -85,12 +88,19 @@ class Media(Admin):
             from_ts (int, optional): equivalent to "from_ts". Defaults to None.
             until_ts (int, optional): equivalent to "until_ts". Defaults to None.
             search (str, optional): equivalent to "search_term". Defaults to None.
-            forward (bool, optional): equivalent to "dir". True to forward False to backward Defaults to False. # noqa: E501
+            forward (bool, optional): equivalent to "dir", True for "f" and False for "b". Defaults to True. # noqa: E501
+            _dir (str, optional): explicit direction ("f" or "b"). Overrides forward when set. Defaults to None. # noqa: E501
 
         Returns:
             Contents: list of media usage per user
         """
-        params = {"dir": "f" if forward else "b"}
+        if _dir is not None:
+            if _dir not in ("f", "b"):
+                raise ValueError("Argument '_dir' must be 'f' or 'b'")
+            direction = _dir
+        else:
+            direction = "f" if forward else "b"
+        params = {"dir": direction}
         if _from is not None:
             params["from"] = _from
         if limit is not None:
@@ -203,8 +213,10 @@ class Media(Admin):
             "GET",
             self.admin_patterns(f"/room/{roomid}/media", 1),
         )
-        data = resp.json()
-        return Media.ListOfMedia(data["local"], data["remote"])
+        if resp.status_code == 200:
+            data = resp.json()
+            return Media.ListOfMedia(data["local"], data["remote"])
+        return self._handle_error(resp)
 
     def quarantine_id(self, mediaid: str, server_name: str = None) -> bool:
         """Quarantine a media by its id
@@ -230,7 +242,9 @@ class Media(Admin):
             ),
             json={},
         )
-        return len(resp.json()) == 0
+        if resp.status_code == 200:
+            return True
+        return self._handle_error(resp)
 
     def quarantine_room(self, roomid: str) -> int:
         """Quarantine all media in a room
@@ -249,7 +263,9 @@ class Media(Admin):
             self.admin_patterns(f"/room/{roomid}/media/quarantine", 1),
             json={},
         )
-        return resp.json()["num_quarantined"]
+        if resp.status_code == 200:
+            return resp.json()["num_quarantined"]
+        return self._handle_error(resp)
 
     def quarantine_user(self, userid: str) -> int:
         """Quarantine all media sent by a specific user
@@ -268,7 +284,9 @@ class Media(Admin):
             self.admin_patterns(f"/user/{userid}/media/quarantine", 1),
             json={},
         )
-        return resp.json()["num_quarantined"]
+        if resp.status_code == 200:
+            return resp.json()["num_quarantined"]
+        return self._handle_error(resp)
 
     def quarantine_remove(self, mediaid: str, server_name: str = None) -> bool:
         """Remove a media from quarantine
@@ -294,7 +312,9 @@ class Media(Admin):
             ),
             json={},
         )
-        return resp.json() == {}
+        if resp.status_code == 200:
+            return True
+        return self._handle_error(resp)
 
     def protect_media(self, mediaid: str) -> bool:
         """Protect a media from being quarantined
@@ -313,14 +333,9 @@ class Media(Admin):
             self.admin_patterns(f"/media/protect/{mediaid}", 1),
             json={},
         )
-        data = resp.json()
-        if len(data) == 0:
+        if resp.status_code == 200:
             return True
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def unprotect_media(self, mediaid: str) -> bool:
         """Remove quarantine protection for a media
@@ -339,14 +354,9 @@ class Media(Admin):
             self.admin_patterns(f"/media/unprotect/{mediaid}", 1),
             json={},
         )
-        data = resp.json()
-        if data == {}:
+        if resp.status_code == 200:
             return True
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def delete_media(
         self,
@@ -444,14 +454,9 @@ class Media(Admin):
             self.admin_patterns(f"/media/{server_name}/{mediaid}", 1),
             json={},
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["deleted_media"][0] == mediaid
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["deleted_media"][0] == mediaid
+        return self._handle_error(resp)
 
     def delete_local_media_by_condition(
         self,
@@ -503,7 +508,7 @@ class Media(Admin):
         limit: int = 100,
         _from: int = 0,
         order_by: str = None,
-        _dir: str = "f"
+        _dir: str = None
     ) -> Contents:
         """Delete local media uploaded by a specific user
 
@@ -515,30 +520,38 @@ class Media(Admin):
             limit (int, optional): equivalent to "limit". Defaults to 100.
             _from (int, optional): equivalent to "from". Defaults to 0.
             order_by (str, optional): equivalent to "order_by". Defaults to None. # noqa: E501
-            _dir (str, optional): equivalent to "dir". Defaults to "f".
+            _dir (str, optional): equivalent to "dir" ("f" or "b"). Defaults to None (server default: newest-first when neither order_by nor dir is set). # noqa: E501
 
         Returns:
             Contents: list of media deleted
         """
         userid = self.validate_username(userid)
-        optional_str = ""
+        params = {"limit": limit, "from": _from}
+        if _dir is not None:
+            if _dir not in ("f", "b"):
+                raise ValueError("Argument '_dir' must be 'f' or 'b'")
+            params["dir"] = _dir
         if order_by is not None:
-            optional_str += f"&order_by={order_by}"
+            if not isinstance(order_by, str):
+                raise TypeError(
+                    "Argument 'order_by' must be a "
+                    f"str not a {type(order_by)}"
+                )
+            if order_by not in USER_MEDIA_ORDER:
+                raise ValueError(
+                    "Argument 'order_by' must be included in USER_MEDIA_ORDER, "
+                    "for details please read the documentation."
+                )
+            params["order_by"] = order_by
         resp = self.connection.request(
             "DELETE",
-            self.admin_patterns(
-                f"/users/{userid}/media?"
-                f"limit={limit}&from={_from}"
-                f"&dir={_dir}{optional_str}", 1)
+            self.admin_patterns(f"/users/{userid}/media", 1),
+            params=params,
         )
-        data = resp.json()
         if resp.status_code == 200:
+            data = resp.json()
             return Contents(data["deleted_media"], data["total"])
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def purge_remote_media(
         self,
