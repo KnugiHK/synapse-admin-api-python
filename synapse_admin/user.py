@@ -22,7 +22,9 @@ SOFTWARE."""
 
 import hashlib
 import hmac
-from synapse_admin.base import Admin, SynapseException, Utility, Contents
+from synapse_admin.base import (
+    Admin, SynapseException, Utility, Contents, USER_MEDIA_ORDER
+)
 from typing import Union, Tuple
 
 _UNSET = object()
@@ -43,10 +45,7 @@ class User(Admin):
     ORDER = ("name", "is_guest", "admin", "user_type", "deactivated",
              "shadow_banned", "displayname", "avatar_url", "creation_ts",
              "last_seen_ts")
-    MEDIA_ORDER = {
-        "media_id", "upload_name", "created_ts", "last_access_ts",
-        "media_length", "media_type", "quarantined_by", "safe_from_quarantine"
-    }
+    MEDIA_ORDER = USER_MEDIA_ORDER
 
     def __init__(
         self,
@@ -318,14 +317,9 @@ class User(Admin):
             "GET",
             self.admin_patterns(f"/users/{userid}", 2)
         )
-        data = resp.json()
         if resp.status_code == 200 or resp.status_code == 201:
-            return data
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()
+        return self._handle_error(resp)
 
     def active_sessions(self, userid: str) -> list:
         """Query a user for their current sessions
@@ -343,8 +337,10 @@ class User(Admin):
             "GET",
             self.admin_patterns(f"/whois/{userid}", 1)
         )
-        data = resp.json()["devices"][""]
-        return data["sessions"][0]["connections"]
+        if resp.status_code == 200:
+            data = resp.json()["devices"][""]
+            return data["sessions"][0]["connections"]
+        return self._handle_error(resp)
 
     def deactivate(self, userid: str, erase: bool = False) -> bool:
         """Deactivate a user
@@ -442,12 +438,7 @@ class User(Admin):
         )
         if resp.status_code == 200:
             return True
-        else:
-            data = resp.json()
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def is_admin(self, userid: str) -> bool:
         """To see if a user is a server admin
@@ -465,7 +456,9 @@ class User(Admin):
             "GET",
             self.admin_patterns(f"/users/{userid}/admin", 1)
         )
-        return resp.json()["admin"]
+        if resp.status_code == 200:
+            return resp.json()["admin"]
+        return self._handle_error(resp)
 
     def set_admin(
         self,
@@ -499,12 +492,7 @@ class User(Admin):
         if resp.status_code == 200:
             # TBD: whether or not to return both action status and admin status
             return True, activate
-        else:
-            data = resp.json()
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def memberships(self, userid: str) -> dict:
         """List all room memberships of a user (join, leave, invite, knock, etc.)
@@ -679,7 +667,8 @@ class User(Admin):
         *,
         displayname: str = None,
         password: str = None,
-        admin: bool = False
+        admin: bool = False,
+        user_type: str = None
     ) -> dict:
         """Register a new user
 
@@ -691,6 +680,7 @@ class User(Admin):
             displayname (str, optional): the display name for the user. Defaults to None (username). # noqa: E501
             password (str, optional): the password for the user. Defaults to None.
             admin (bool, optional): whether or not to set the user as server admin. Defaults to False. # noqa: E501
+            user_type (str, optional): optional Synapse user_type (e.g. "bot", "support"). Defaults to None. # noqa: E501
 
         Returns:
             dict: a dict including access token and other information of the new account
@@ -704,11 +694,13 @@ class User(Admin):
             "password": password,
             "admin": admin,
             "mac": self._generate_mac(
-                nonce, username, password, shared_secret, admin
+                nonce, username, password, shared_secret, admin, user_type
             )
         }
         if displayname is not None:
             data["displayname"] = displayname
+        if user_type is not None:
+            data["user_type"] = user_type
         resp = self.connection.request(
             "POST",
             self.admin_patterns("/register", 1),
@@ -728,7 +720,9 @@ class User(Admin):
             "GET",
             self.admin_patterns("/register", 1)
         )
-        return resp.json()["nonce"]
+        if resp.status_code == 200:
+            return resp.json()["nonce"]
+        return self._handle_error(resp)
 
     def _generate_mac(
         self,
@@ -802,7 +796,7 @@ class User(Admin):
         limit: int = 100,
         _from: int = 0,
         order_by: str = None,
-        _dir: str = "f"
+        _dir: str = None
     ) -> Contents:
         """list all media sent by the user
 
@@ -813,13 +807,17 @@ class User(Admin):
             limit (int, optional): equivalent to "limit". Defaults to 100.
             _from (int, optional): equivalent to "from". Defaults to 0.
             order_by (str, optional): equivalent to "order_by". Defaults to None. # noqa: E501
-            _dir (str, optional): equivalent to "dir". Defaults to "f".
+            _dir (str, optional): equivalent to "dir" ("f" or "b"). Defaults to None (server default: newest-first when neither order_by nor dir is set). # noqa: E501
 
         Returns:
             Contents: list of media # noqa: E501
         """
         userid = self.validate_username(userid)
-        params = {"limit": limit, "from": _from, "dir": _dir}
+        params = {"limit": limit, "from": _from}
+        if _dir is not None:
+            if _dir not in ("f", "b"):
+                raise ValueError("Argument '_dir' must be 'f' or 'b'")
+            params["dir"] = _dir
         if order_by is not None:
             if not isinstance(order_by, str):
                 raise TypeError(
@@ -895,25 +893,21 @@ class User(Admin):
             self.admin_patterns(f"/users/{userid}/login", 1),
             json=data
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["access_token"]
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["access_token"]
+        return self._handle_error(resp)
 
-    def get_ratelimit(self, userid: str) -> Tuple[int, int]:
+    def get_ratelimit(self, userid: str) -> Union[Tuple[int, int], dict]:
         """Query the ratelimit applied to a user
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/user_admin_api.md#get-status-of-ratelimit
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#get-status-of-ratelimit-override
 
         Args:
             userid (str): the user you want to query
 
         Returns:
-            Tuple[int, int]: the current messages per second and burst count
+            Union[Tuple[int, int], dict]: (messages_per_second, burst_count) if overridden,
+                or empty dict {} when no override is configured
         """
         userid = self.validate_username(userid)
         resp = self.connection.request(
@@ -924,16 +918,12 @@ class User(Admin):
                 1
             )
         )
-        data = resp.json()
-        if data == {}:
-            return data
         if resp.status_code == 200:
+            data = resp.json()
+            if data == {}:
+                return data
             return data["messages_per_second"], data["burst_count"]
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def set_ratelimit(self, userid: str, mps: int, bc: int) -> Tuple[int, int]:
         """Set the ratelimit applied to a user
@@ -959,14 +949,10 @@ class User(Admin):
             ),
             json=data
         )
-        data = resp.json()
         if resp.status_code == 200:
+            data = resp.json()
             return data["messages_per_second"], data["burst_count"]
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def disable_ratelimit(self, userid: str) -> Tuple[int, int]:
         """Disable the ratelimit applied to a user
@@ -999,14 +985,9 @@ class User(Admin):
                 1
             )
         )
-        data = resp.json()
-        if data == {}:
+        if resp.status_code == 200:
             return True
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def pushers(self, userid: str) -> Contents:
         """list pushers of a user
@@ -1024,14 +1005,10 @@ class User(Admin):
             "GET",
             self.admin_patterns(f"/users/{userid}/pushers", 1)
         )
-        data = resp.json()
         if resp.status_code == 200:
+            data = resp.json()
             return Contents(data["pushers"], data["total"])
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def shadow_ban(self, userid: str) -> bool:
         """Shadow ban a user
@@ -1050,14 +1027,9 @@ class User(Admin):
             "POST",
             self.admin_patterns(f"/users/{userid}/shadow_ban", 1)
         )
-        data = resp.json()
-        if len(data) == 0:
+        if resp.status_code == 200:
             return True
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def username_available(self, userid: str) -> bool:
         """Check if provided username is available or not
@@ -1102,14 +1074,9 @@ class User(Admin):
             "DELETE",
             self.admin_patterns(f"/users/{userid}/shadow_ban", 1)
         )
-        data = resp.json()
-        if len(data) == 0:
+        if resp.status_code == 200:
             return True
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
     
     def data(self, userid: str) -> dict:
         """Query the specified user account's data
@@ -1127,14 +1094,9 @@ class User(Admin):
             "GET",
             self.admin_patterns(f"/users/{userid}/accountdata", 1)
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["account_data"]
-        else:
-            if self.suppress_exception:
-                return False, data["errcode"], data["error"]
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["account_data"]
+        return self._handle_error(resp)
 
     def find_by_external_id(self, provider: str, external_id: str) -> str:
         """Find a user based on their external ID in an auth provider
@@ -1281,14 +1243,9 @@ class _Device(Admin):
             "GET",
             self.admin_patterns(f"/users/{userid}/devices", 2)
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["devices"]
-        else:
-            if self.suppress_exception:
-                return False, data["errcode"], data["error"]
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["devices"]
+        return self._handle_error(resp)
 
     def create(self, userid: str, device_id: str) -> bool:
         """Create a device for a user
@@ -1336,12 +1293,7 @@ class _Device(Admin):
         )
         if resp.status_code == 200:
             return True
-        else:
-            data = resp.json()
-            if self.suppress_exception:
-                return False, data["errcode"], data["error"]
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def _delete_multiple(self, userid: str, devices: list) -> bool:
         """Delete multiple active devices (You should use User.delete)
@@ -1363,12 +1315,7 @@ class _Device(Admin):
         )
         if resp.status_code == 200:
             return True
-        else:
-            data = resp.json()
-            if self.suppress_exception:
-                return False, data["errcode"], data["error"]
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def show(self, userid: str, device: str) -> dict:
         """Show details of a device
@@ -1387,14 +1334,9 @@ class _Device(Admin):
             "GET",
             self.admin_patterns(f"/users/{userid}/devices/{device}", 2)
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data
-        else:
-            if self.suppress_exception:
-                return False, data["errcode"], data["error"]
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()
+        return self._handle_error(resp)
 
     def update(self, userid: str, device: str, display_name: str) -> bool:
         """Update the display name of a device
@@ -1417,12 +1359,7 @@ class _Device(Admin):
         )
         if resp.status_code == 200:
             return True
-        else:
-            data = resp.json()
-            if self.suppress_exception:
-                return False, data["errcode"], data["error"]
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
 
 class _RegistrationTokens(Admin):
@@ -1447,14 +1384,9 @@ class _RegistrationTokens(Admin):
             self.admin_patterns("/registration_tokens", 1),
             params={"valid": valid} if isinstance(valid, bool) else {}
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["registration_tokens"]
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["registration_tokens"]
+        return self._handle_error(resp)
 
     def query(self, token: str) -> dict:
         """Get the details of a registration token
@@ -1471,14 +1403,9 @@ class _RegistrationTokens(Admin):
             "GET",
             self.admin_patterns(f"/registration_tokens/{token}", 1),
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()
+        return self._handle_error(resp)
 
     def create(
         self,
@@ -1572,9 +1499,4 @@ class _RegistrationTokens(Admin):
         )
         if resp.status_code == 200:
             return True
-        else:
-            data = resp.json()
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
