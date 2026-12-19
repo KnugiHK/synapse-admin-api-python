@@ -209,9 +209,10 @@ class Media(Admin):
             ListOfMedia: local: list of local media, remote: list of remote media  # noqa: E501
         """
         roomid = self.validate_room(roomid)
+        encoded_room = self.quote_path(roomid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/room/{roomid}/media", 1),
+            self.admin_patterns(f"/room/{encoded_room}/media", 1),
         )
         if resp.status_code == 200:
             data = resp.json()
@@ -228,16 +229,17 @@ class Media(Admin):
             server_name (str, optional): the source of the media. Defaults to your local server name (None). # noqa: E501
 
         Returns:
-            bool: the operation is successful or not
+            bool: True on HTTP 200, or (False, error_dict) when suppressed
         """
         if server_name is None:
             server_name = self.server_addr
         mediaid = self.extract_media_id(mediaid)
+        encoded_server = self.quote_path(server_name)
+        encoded_media = self.quote_path(mediaid)
         resp = self.connection.request(
             "POST",
             self.admin_patterns(
-                f"/media/quarantine/"
-                f"{server_name}/{mediaid}",
+                f"/media/quarantine/{encoded_server}/{encoded_media}",
                 1
             ),
             json={},
@@ -258,9 +260,10 @@ class Media(Admin):
             int: number of quarantined media
         """
         roomid = self.validate_room(roomid)
+        encoded_room = self.quote_path(roomid)
         resp = self.connection.request(
             "POST",
-            self.admin_patterns(f"/room/{roomid}/media/quarantine", 1),
+            self.admin_patterns(f"/room/{encoded_room}/media/quarantine", 1),
             json={},
         )
         if resp.status_code == 200:
@@ -279,9 +282,10 @@ class Media(Admin):
             int: number of quarantined media
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "POST",
-            self.admin_patterns(f"/user/{userid}/media/quarantine", 1),
+            self.admin_patterns(f"/user/{encoded_user}/media/quarantine", 1),
             json={},
         )
         if resp.status_code == 200:
@@ -298,16 +302,17 @@ class Media(Admin):
             server_name (str, optional): the source of the media. Defaults to your local server name (None). # noqa: E501
 
         Returns:
-            bool: the operation is successful or not
+            bool: True on HTTP 200, or (False, error_dict) when suppressed
         """
         if server_name is None:
             server_name = self.server_addr
         mediaid = self.extract_media_id(mediaid)
+        encoded_server = self.quote_path(server_name)
+        encoded_media = self.quote_path(mediaid)
         resp = self.connection.request(
             "POST",
             self.admin_patterns(
-                f"/media/unquarantine/"
-                f"{server_name}/{mediaid}",
+                f"/media/unquarantine/{encoded_server}/{encoded_media}",
                 1
             ),
             json={},
@@ -328,9 +333,10 @@ class Media(Admin):
             bool: the operation is successful or not
         """
         mediaid = self.extract_media_id(mediaid)
+        encoded_media = self.quote_path(mediaid)
         resp = self.connection.request(
             "POST",
-            self.admin_patterns(f"/media/protect/{mediaid}", 1),
+            self.admin_patterns(f"/media/protect/{encoded_media}", 1),
             json={},
         )
         if resp.status_code == 200:
@@ -349,9 +355,10 @@ class Media(Admin):
             bool: the operation is successful or not
         """
         mediaid = self.extract_media_id(mediaid)
+        encoded_media = self.quote_path(mediaid)
         resp = self.connection.request(
             "POST",
-            self.admin_patterns(f"/media/unprotect/{mediaid}", 1),
+            self.admin_patterns(f"/media/unprotect/{encoded_media}", 1),
             json={},
         )
         if resp.status_code == 200:
@@ -410,9 +417,9 @@ class Media(Admin):
             elif isinstance(mediaid, list):
                 deleted = []
                 for medium in mediaid:
-                    mediaid = self.extract_media_id(medium)
-                    if self.delete_local_media(mediaid, server_name):
-                        deleted.append(mediaid)
+                    mid = self.extract_media_id(medium)
+                    if self.delete_local_media(mid, server_name):
+                        deleted.append(mid)
                 return deleted
 
         if has_condition:
@@ -442,16 +449,18 @@ class Media(Admin):
             server_name (str, optional): the source of the media. Defaults to your local server name (None). # noqa: E501
 
         Returns:
-            str: the deletion is success or not
+            bool: True if deleted, or (False, error_dict) when suppressed
         """
         # TODO: remove quarantine if needed
         if server_name is None:
             server_name = self.server_addr
         mediaid = self.extract_media_id(mediaid)
+        encoded_server = self.quote_path(server_name)
+        encoded_media = self.quote_path(mediaid)
 
         resp = self.connection.request(
             "DELETE",
-            self.admin_patterns(f"/media/{server_name}/{mediaid}", 1),
+            self.admin_patterns(f"/media/{encoded_server}/{encoded_media}", 1),
             json={},
         )
         if resp.status_code == 200:
@@ -543,9 +552,10 @@ class Media(Admin):
                     "for details please read the documentation."
                 )
             params["order_by"] = order_by
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "DELETE",
-            self.admin_patterns(f"/users/{userid}/media", 1),
+            self.admin_patterns(f"/users/{encoded_user}/media", 1),
             params=params,
         )
         if resp.status_code == 200:
