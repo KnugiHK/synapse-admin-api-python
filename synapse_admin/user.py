@@ -25,19 +25,28 @@ import hmac
 from synapse_admin.base import Admin, SynapseException, Utility, Contents
 from typing import Union, Tuple
 
+_UNSET = object()
+
 
 class User(Admin):
     """
     Wapper class for admin API for user management
 
     Reference:
-        https://github.com/matrix-org/synapse/blob/master/docs/admin_api/user_admin_api.md
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/account_validity.md
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/room_membership.md
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/account_validity.md
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/room_membership.md
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/register_api.md
+        https://github.com/element-hq/synapse/blob/develop/docs/usage/administration/admin_api/registration_tokens.md
     """
 
     ORDER = ("name", "is_guest", "admin", "user_type", "deactivated",
-             "shadow_banned", "displayname", "avatar_url", "creation_ts")
+             "shadow_banned", "displayname", "avatar_url", "creation_ts",
+             "last_seen_ts")
+    MEDIA_ORDER = {
+        "media_id", "upload_name", "created_ts", "last_access_ts",
+        "media_length", "media_type", "quarantined_by", "safe_from_quarantine"
+    }
 
     def __init__(
         self,
@@ -72,6 +81,53 @@ class User(Admin):
         self.modify = self.create_modify
         self.details = self.query
 
+    def _build_list_params(
+        self,
+        offset: int,
+        limit: int,
+        userid: str,
+        name: str,
+        guests: bool,
+        deactivated: bool,
+        order_by: str,
+        _dir: str,
+        admins: bool,
+        not_user_type: Union[str, list],
+        locked: bool
+    ) -> list:
+        params = [
+            ("from", offset),
+            ("limit", limit),
+            ("guests", Utility.get_bool(guests)),
+            ("dir", _dir),
+        ]
+        if deactivated is not None:
+            params.append(("deactivated", Utility.get_bool(deactivated)))
+        if userid is not None:
+            params.append(("user_id", self.validate_username(userid)))
+        if name is not None:
+            params.append(("name", name))
+        if order_by is not None:
+            if order_by not in User.ORDER:
+                raise ValueError(
+                    "Argument 'order_by' must be included in User.ORDER, "
+                    "for details please read the documentation."
+                )
+            params.append(("order_by", order_by))
+        if admins is not None:
+            params.append(("admins", Utility.get_bool(admins)))
+        if not_user_type is not None:
+            if isinstance(not_user_type, str):
+                params.append(("not_user_type", not_user_type))
+            elif isinstance(not_user_type, (list, tuple)):
+                for ut in not_user_type:
+                    params.append(("not_user_type", ut))
+            else:
+                raise TypeError("Argument 'not_user_type' must be str or list")
+        if locked is not None:
+            params.append(("locked", Utility.get_bool(locked)))
+        return params
+
     def lists(
         self,
         offset: int = 0,
@@ -81,11 +137,14 @@ class User(Admin):
         guests: bool = True,
         deactivated: bool = False,
         order_by: str = None,
-        _dir: str = "f"
+        _dir: str = "f",
+        admins: bool = None,
+        not_user_type: Union[str, list] = None,
+        locked: bool = None
     ) -> Contents:
-        """List all local users
+        """List all local users (V2)
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/user_admin_api.md#list-accounts
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#list-accounts-v2
 
         Args:
             offset (int, optional): equivalent to "from". Defaults to 0. # noqa: E501
@@ -96,45 +155,85 @@ class User(Admin):
             deactivated (bool, optional): equivalent to "deactivated". Defaults to False. # noqa: E501
             order_by (str, optional): equivalent to "order_by". Defaults to None.
             _dir (str, optional): equivalent to "dir". Defaults to "f".
+            admins (bool, optional): equivalent to "admins". Defaults to None.
+            not_user_type (Union[str, list], optional): exclude user types (repeatable). Defaults to None. # noqa: E501
+            locked (bool, optional): equivalent to "locked" (Synapse 1.93+). Defaults to None. # noqa: E501
 
         Returns:
-            Contents: list of user
+            Contents: list of users
         """
-        optional_str = ""
-        if userid is not None:
-            userid = self.validate_username(userid)
-            optional_str += f"&user_id={userid}"
-        if name is not None:
-            optional_str += f"&name={name}"
-        if order_by is not None:
-            if order_by not in User.ORDER:
-                raise ValueError(
-                    "Argument 'order_by' must be included in User.ORDER, "
-                    "for details please read the documentation."
-                )
-            optional_str += f"&order_by={order_by}"
-
+        params = self._build_list_params(
+            offset, limit, userid, name, guests, deactivated,
+            order_by, _dir, admins, not_user_type, locked
+        )
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(
-                f"/users?from={offset}&limit={limit}&guests="
-                f"{Utility.get_bool(guests)}&deactivated="
-                f"{Utility.get_bool(deactivated)}&dir={_dir}{optional_str}",
-                2
-            )
+            self.admin_patterns("/users", 2),
+            params=params
         )
-        data = resp.json()
         if resp.status_code == 200:
+            data = resp.json()
             return Contents(
                 data["users"],
                 data["total"],
                 data.get("next_token", None)
             )
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
+
+    def lists_v3(
+        self,
+        offset: int = 0,
+        limit: int = 100,
+        userid: str = None,
+        name: str = None,
+        guests: bool = True,
+        deactivated: bool = None,
+        order_by: str = None,
+        _dir: str = "f",
+        admins: bool = None,
+        not_user_type: Union[str, list] = None,
+        locked: bool = None
+    ) -> Contents:
+        """List all local users (V3)
+
+        Unlike V2, `deactivated` is a tri-state filter: True returns only
+        deactivated users, False excludes them, and None does not filter.
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#list-accounts-v3
+
+        Args:
+            offset (int, optional): equivalent to "from". Defaults to 0. # noqa: E501
+            limit (int, optional): equivalent to "limit". Defaults to 100.
+            userid (str, optional): equivalent to "user_id". Defaults to None.
+            name (str, optional): equivalent to "name". Defaults to None.
+            guests (bool, optional): equivalent to "guests". Defaults to True.
+            deactivated (bool, optional): tri-state filter for deactivated users. Defaults to None. # noqa: E501
+            order_by (str, optional): equivalent to "order_by". Defaults to None.
+            _dir (str, optional): equivalent to "dir". Defaults to "f".
+            admins (bool, optional): equivalent to "admins". Defaults to None.
+            not_user_type (Union[str, list], optional): exclude user types (repeatable). Defaults to None. # noqa: E501
+            locked (bool, optional): equivalent to "locked" (Synapse 1.93+). Defaults to None. # noqa: E501
+
+        Returns:
+            Contents: list of users
+        """
+        params = self._build_list_params(
+            offset, limit, userid, name, guests, deactivated,
+            order_by, _dir, admins, not_user_type, locked
+        )
+        resp = self.connection.request(
+            "GET",
+            self.admin_patterns("/users", 3),
+            params=params
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            return Contents(
+                data["users"],
+                data["total"],
+                data.get("next_token", None)
+            )
+        return self._handle_error(resp)
 
     def create_modify(
         self,
@@ -148,45 +247,50 @@ class User(Admin):
         deactivated: bool = None,
         external_ids: list = None,
         user_type: Union[str, None] = "",
-        logout: bool = None
+        logout: bool = None,
+        locked: bool = None
     ) -> bool:
         """Create or modify a user
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/user_admin_api.md#create-or-modify-account
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#create-or-modify-account
 
         Args:
             userid (str): The user id of the user
             password (str, optional): equivalent to "password". Defaults to None. # noqa: E501
-            displayname (str, optional): equivalent to "displayname". Defaults to None.
-            threepids (list, optional): equivalent to "threepids". Defaults to None.
-            avatar_url (str, optional): equivalent to "avatar_url". Defaults to None.
+            displayname (str, optional): equivalent to "displayname". Pass "" to clear. Defaults to None.
+            threepids (list, optional): equivalent to "threepids". Pass [] to clear. Defaults to None.
+            avatar_url (str, optional): equivalent to "avatar_url". Pass "" to clear. Defaults to None.
             admin (bool, optional): equivalent to "admin". Defaults to None.
             deactivated (bool, optional): equivalent to "deactivated". Defaults to None.
-            external_ids (list, optional): equivalent to "external_ids". Defaults to None.
-            user_type (Union[str, None], optional): equivalent to "user_type", empty str to leave this value unchange. Defaults to "".
+            external_ids (list, optional): equivalent to "external_ids". Pass [] to clear. Defaults to None.
+            user_type (Union[str, None], optional): equivalent to "user_type", empty str to leave unchanged, None to clear. Defaults to "".
+            logout (bool, optional): equivalent to "logout_devices". Defaults to None.
+            locked (bool, optional): equivalent to "locked". Defaults to None.
 
         Returns:
-            bool: The creation of user is successful or not
+            bool: The creation or modification of user is successful or not
         """
         body = {}
         if password:
             body["password"] = password
-        if displayname:
-            body["displayname"] = displayname
-        if threepids:
-            body["threepids"] = threepids
-        if avatar_url:
-            body["avatar_url"] = avatar_url
-        if isinstance(admin, bool):
-            body["admin"] = admin
-        if isinstance(deactivated, bool):
-            body["deactivated"] = deactivated
-        if external_ids:
-            body["external_ids"] = external_ids
+        for key, val in (
+            ("displayname", displayname),
+            ("threepids", threepids),
+            ("avatar_url", avatar_url),
+            ("external_ids", external_ids),
+        ):
+            if val is not None:
+                body[key] = val
+        for key, val in (
+            ("admin", admin),
+            ("deactivated", deactivated),
+            ("logout_devices", logout),
+            ("locked", locked),
+        ):
+            if isinstance(val, bool):
+                body[key] = val
         if user_type != "":
             body["user_type"] = user_type
-        if isinstance(logout, bool):
-            body["logout_devices"] = logout
 
         userid = self.validate_username(userid)
         resp = self.connection.request(
@@ -196,12 +300,7 @@ class User(Admin):
         )
         if resp.status_code == 200 or resp.status_code == 201:
             return True
-        else:
-            data = resp.json()
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def query(self, userid: str) -> dict:
         """Query a user
@@ -247,17 +346,17 @@ class User(Admin):
         data = resp.json()["devices"][""]
         return data["sessions"][0]["connections"]
 
-    def deactivate(self, userid: str, erase: bool = True) -> bool:
+    def deactivate(self, userid: str, erase: bool = False) -> bool:
         """Deactivate a user
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/user_admin_api.md#deactivate-account
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#deactivate-account
 
         Args:
             userid (str): the account you want to deactivate
-            erase (bool, optional): whether to erase all information related to the user. Defaults to True. # noqa: E501
+            erase (bool, optional): whether to erase all information related to the user. Defaults to False. # noqa: E501
 
         Returns:
-            bool: success or not
+            bool: True on HTTP 200, or (False, error_dict) when suppressed
         """
         userid = self.validate_username(userid)
         resp = self.connection.request(
@@ -265,14 +364,36 @@ class User(Admin):
             self.admin_patterns(f"/deactivate/{userid}", 1),
             json={"erase": erase}
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["id_server_unbind_result"] == "success"
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return True
+        return self._handle_error(resp)
+
+    def suspend(self, userid: str, suspend: bool = True) -> bool:
+        """Suspend or unsuspend a user account
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#suspendunsuspend-account
+
+        Args:
+            userid (str): the user account to suspend or unsuspend
+            suspend (bool, optional): True to suspend, False to unsuspend. Defaults to True. # noqa: E501
+
+        Returns:
+            bool: True on HTTP 200, or (False, error_dict) when suppressed
+        """
+        if not isinstance(suspend, bool):
+            raise TypeError(
+                "Argument 'suspend' must be a "
+                f"bool not a {type(suspend)}"
+            )
+        userid = self.validate_username(userid)
+        resp = self.connection.request(
+            "PUT",
+            self.admin_patterns(f"/suspend/{userid}", 1),
+            json={"suspend": suspend}
+        )
+        if resp.status_code == 200:
+            return True
+        return self._handle_error(resp)
 
     def reactivate(self, userid: str, password: str = None) -> bool:
         """Reactivate a deactivated account
@@ -385,10 +506,30 @@ class User(Admin):
             else:
                 raise SynapseException(data["errcode"], data["error"])
 
+    def memberships(self, userid: str) -> dict:
+        """List all room memberships of a user (join, leave, invite, knock, etc.)
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#list-room-memberships-of-a-user
+
+        Args:
+            userid (str): the user you want to query
+
+        Returns:
+            dict: mapping of room_id to membership state
+        """
+        userid = self.validate_username(userid)
+        resp = self.connection.request(
+            "GET",
+            self.admin_patterns(f"/users/{userid}/memberships", 1)
+        )
+        if resp.status_code == 200:
+            return resp.json()["memberships"]
+        return self._handle_error(resp)
+
     def joined_room(self, userid: str) -> Contents:
         """Query the room a user joined
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/user_admin_api.md#list-room-memberships-of-a-user
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#list-joined-rooms-of-a-user
 
         Args:
             userid (str): the user you want to query
@@ -401,63 +542,114 @@ class User(Admin):
             "GET",
             self.admin_patterns(f"/users/{userid}/joined_rooms", 1)
         )
-        data = resp.json()
         if resp.status_code == 200:
+            data = resp.json()
             return Contents(data["joined_rooms"], data["total"])
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
+
+    def sent_invite_count(self, userid: str, from_ts: int) -> int:
+        """Get the number of invites sent by a user after a given timestamp
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#get-the-number-of-invites-sent-by-the-user
+
+        Args:
+            userid (str): the user you want to query
+            from_ts (int): timestamp in milliseconds since Unix epoch
+
+        Returns:
+            int: number of invites sent
+        """
+        if isinstance(from_ts, bool) or not isinstance(from_ts, int):
+            raise TypeError(
+                "Argument 'from_ts' must be an "
+                f"int not a {type(from_ts)}"
+            )
+        userid = self.validate_username(userid)
+        resp = self.connection.request(
+            "GET",
+            self.admin_patterns(f"/users/{userid}/sent_invite_count", 1),
+            params={"from_ts": from_ts}
+        )
+        if resp.status_code == 200:
+            return resp.json()["invite_count"]
+        return self._handle_error(resp)
+
+    def cumulative_joined_room_count(self, userid: str, from_ts: int) -> int:
+        """Get the cumulative number of rooms a user has joined after a given timestamp
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#get-the-cumulative-number-of-rooms-a-user-has-joined-after-a-given-timestamp
+
+        Args:
+            userid (str): the user you want to query
+            from_ts (int): timestamp in milliseconds since Unix epoch
+
+        Returns:
+            int: cumulative joined room count
+        """
+        if isinstance(from_ts, bool) or not isinstance(from_ts, int):
+            raise TypeError(
+                "Argument 'from_ts' must be an "
+                f"int not a {type(from_ts)}"
+            )
+        userid = self.validate_username(userid)
+        resp = self.connection.request(
+            "GET",
+            self.admin_patterns(
+                f"/users/{userid}/cumulative_joined_room_count",
+                1
+            ),
+            params={"from_ts": from_ts}
+        )
+        if resp.status_code == 200:
+            return resp.json()["cumulative_joined_room_count"]
+        return self._handle_error(resp)
 
     def join_room(self, userid: str, roomid: str) -> bool:
         """Force an user to join a room
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/room_membership.md#edit-room-membership-api
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/room_membership.md
 
         Args:
             userid (str): the user you want to add to the room
-            roomid (str): the room you want to add the user into
+            roomid (str): the room ID or alias you want to add the user into
 
         Returns:
             bool: success or not
         """
         userid = self.validate_username(userid)
-        roomid = self.validate_room(roomid)
+        roomid = self.validate_room_or_alias(roomid)
+        encoded_room = self.quote_path(roomid)
         resp = self.connection.request(
             "POST",
-            self.admin_patterns(f"/join/{roomid}", 1),
+            self.admin_patterns(f"/join/{encoded_room}", 1),
             json={"user_id": userid}
         )
-        data = resp.json()
         if resp.status_code == 200:
-            if "room_id" in data and data["room_id"] == roomid:
-                return True
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            data = resp.json()
+            return "room_id" in data
+        return self._handle_error(resp)
 
     def validity(
         self,
         userid: str,
-        expiration: int = 0,
+        expiration: int = None,
         enable_renewal_emails: bool = True
     ) -> int:
         """Set an account validity
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/account_validity.md#account-validity-api
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/account_validity.md#renew-account
 
         Args:
             userid (str): the user you want to set
-            expiration (int, optional): target expiration timestamp in millisecond. Defaults to 0. # noqa: E501
+            expiration (int, optional): target expiration timestamp in millisecond. Defaults to None (server default). # noqa: E501
             enable_renewal_emails (bool, optional): enable or disable the renewal email. Defaults to True. # noqa: E501
 
         Returns:
             int: the new expiration timestamp in millisecond
         """
-        if expiration is not None and not isinstance(expiration, int):
+        if expiration is not None and (
+            isinstance(expiration, bool) or not isinstance(expiration, int)
+        ):
             raise TypeError(
                 "Argument 'expiration' only accept "
                 f"int but not {type(expiration)}."
@@ -467,40 +659,36 @@ class User(Admin):
         data = {
             "user_id": userid,
             "enable_renewal_emails": enable_renewal_emails,
-            "expiration_ts": expiration
         }
+        if expiration is not None:
+            data["expiration_ts"] = expiration
 
         resp = self.connection.request(
             "POST",
             self.admin_patterns("/account_validity/validity", 1),
             json=data
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["expiration_ts"]
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["expiration_ts"]
+        return self._handle_error(resp)
 
     def register(
         self,
         username: str,
         shared_secret: Union[str, bytes],
         *,
-        displayname: str,
+        displayname: str = None,
         password: str = None,
         admin: bool = False
     ) -> dict:
         """Register a new user
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/register_api.md#shared-secret-registration
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/register_api.md#shared-secret-registration
 
         Args:
             username (str): the username
             shared_secret (Union[str, bytes]): the shared secret defined in homeserver.yaml # noqa: E501
-            displayname (str): the display name for the user
+            displayname (str, optional): the display name for the user. Defaults to None (username). # noqa: E501
             password (str, optional): the password for the user. Defaults to None.
             admin (bool, optional): whether or not to set the user as server admin. Defaults to False. # noqa: E501
 
@@ -513,25 +701,22 @@ class User(Admin):
         data = {
             "nonce": nonce,
             "username": username,
-            "displayname": displayname,
             "password": password,
             "admin": admin,
-            "mac": self._generate_mac(nonce, username, password, shared_secret)
+            "mac": self._generate_mac(
+                nonce, username, password, shared_secret, admin
+            )
         }
+        if displayname is not None:
+            data["displayname"] = displayname
         resp = self.connection.request(
             "POST",
             self.admin_patterns("/register", 1),
             json=data
         )
-
-        data = resp.json()
         if resp.status_code == 200:
-            return data
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()
+        return self._handle_error(resp)
 
     def _get_register_nonce(self) -> str:
         """Get a register nonce
@@ -616,46 +801,71 @@ class User(Admin):
         userid: str,
         limit: int = 100,
         _from: int = 0,
-        order_by: int = None,
+        order_by: str = None,
         _dir: str = "f"
     ) -> Contents:
         """list all media sent by the user
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/user_admin_api.md#list-media-of-a-user
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#list-media-uploaded-by-a-user
 
         Args:
             userid (str): the user you want to query
             limit (int, optional): equivalent to "limit". Defaults to 100.
             _from (int, optional): equivalent to "from". Defaults to 0.
-            order_by (int, optional): equivalent to "order_by". Defaults to None. # noqa: E501
+            order_by (str, optional): equivalent to "order_by". Defaults to None. # noqa: E501
             _dir (str, optional): equivalent to "dir". Defaults to "f".
 
         Returns:
             Contents: list of media # noqa: E501
         """
         userid = self.validate_username(userid)
-        optional_str = ""
+        params = {"limit": limit, "from": _from, "dir": _dir}
         if order_by is not None:
-            optional_str += f"&order_by={order_by}"
+            if not isinstance(order_by, str):
+                raise TypeError(
+                    "Argument 'order_by' must be a "
+                    f"str not a {type(order_by)}"
+                )
+            if order_by not in User.MEDIA_ORDER:
+                raise ValueError(
+                    "Argument 'order_by' must be included in User.MEDIA_ORDER, "
+                    "for details please read the documentation."
+                )
+            params["order_by"] = order_by
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(
-                f"/users/{userid}/media?"
-                f"limit={limit}&from={_from}"
-                f"&dir={_dir}{optional_str}", 1)
+            self.admin_patterns(f"/users/{userid}/media", 1),
+            params=params
         )
-        data = resp.json()
         if resp.status_code == 200:
-            if "next_token" not in data:
-                next_token = 0
-            else:
-                next_token = data["next_token"]
+            data = resp.json()
+            next_token = data.get("next_token", 0)
             return Contents(data["media"], data["total"], next_token)
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
+
+    def allow_cross_signing_replacement_without_uia(self, userid: str) -> int:
+        """Temporarily allow a user to replace their master cross-signing key without UIA
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#allow-replacing-master-cross-signing-key-without-user-interactive-auth
+
+        Args:
+            userid (str): the user ID
+
+        Returns:
+            int: updatable_without_uia_before_ms timestamp in milliseconds
+        """
+        userid = self.validate_username(userid)
+        resp = self.connection.request(
+            "POST",
+            self.admin_patterns(
+                f"/users/{userid}/_allow_cross_signing_replacement_without_uia",
+                1
+            ),
+            json={}
+        )
+        if resp.status_code == 200:
+            return resp.json()["updatable_without_uia_before_ms"]
+        return self._handle_error(resp)
 
     def login(self, userid: str, valid_until_ms: int = None) -> str:
         """Login as a user and get their access token
@@ -904,6 +1114,8 @@ class User(Admin):
     def data(self, userid: str) -> dict:
         """Query the specified user account's data
 
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#account-data
+
         Args:
             userid (str): the user to be queried
 
@@ -923,6 +1135,128 @@ class User(Admin):
                 return False, data["errcode"], data["error"]
             else:
                 raise SynapseException(data["errcode"], data["error"])
+
+    def find_by_external_id(self, provider: str, external_id: str) -> str:
+        """Find a user based on their external ID in an auth provider
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#find-a-user-based-on-their-id-in-an-auth-provider
+
+        Args:
+            provider (str): authentication provider ID
+            external_id (str): user ID from the authentication provider
+
+        Returns:
+            str: matching Matrix user ID
+        """
+        encoded_provider = self.quote_path(provider)
+        encoded_external_id = self.quote_path(external_id)
+        resp = self.connection.request(
+            "GET",
+            self.admin_patterns(
+                f"/auth_providers/{encoded_provider}/users/{encoded_external_id}",
+                1
+            )
+        )
+        if resp.status_code == 200:
+            return resp.json()["user_id"]
+        return self._handle_error(resp)
+
+    def find_by_threepid(self, medium: str, address: str) -> str:
+        """Find a user based on their third-party ID (3PID)
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#find-a-user-based-on-their-third-party-id-threepid-or-3pid
+
+        Args:
+            medium (str): type of third-party ID (e.g. "email" or "msisdn")
+            address (str): value of the third-party ID
+
+        Returns:
+            str: matching Matrix user ID
+        """
+        encoded_medium = self.quote_path(medium)
+        encoded_address = self.quote_path(address)
+        resp = self.connection.request(
+            "GET",
+            self.admin_patterns(
+                f"/threepid/{encoded_medium}/users/{encoded_address}",
+                1
+            )
+        )
+        if resp.status_code == 200:
+            return resp.json()["user_id"]
+        return self._handle_error(resp)
+
+    def redact_events(
+        self,
+        userid: str,
+        rooms: list,
+        *,
+        reason: str = None,
+        limit: int = None,
+        use_admin: bool = None,
+        after_ts: int = None,
+        before_ts: int = None
+    ) -> str:
+        """Redact events sent by a user
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#redact-events-of-a-user
+
+        Args:
+            userid (str): the user whose events to redact
+            rooms (list): room IDs to redact in; empty list means all rooms the user is in
+            reason (str, optional): redaction reason visible to users. Defaults to None.
+            limit (int, optional): max events to search per room (server default 1000). Defaults to None.
+            use_admin (bool, optional): issue redactions as the admin user. Defaults to None.
+            after_ts (int, optional): redact only events at or after this ms timestamp. Defaults to None.
+            before_ts (int, optional): redact only events at or before this ms timestamp. Defaults to None.
+
+        Returns:
+            str: redact_id for checking status with redact_status()
+        """
+        if not isinstance(rooms, list):
+            raise TypeError(
+                "Argument 'rooms' must be a "
+                f"list not a {type(rooms)}"
+            )
+        body = {"rooms": rooms}
+        for key, val in (
+            ("reason", reason),
+            ("limit", limit),
+            ("use_admin", use_admin),
+            ("after_ts", after_ts),
+            ("before_ts", before_ts),
+        ):
+            if val is not None:
+                body[key] = val
+        userid = self.validate_username(userid)
+        resp = self.connection.request(
+            "POST",
+            self.admin_patterns(f"/user/{userid}/redact", 1),
+            json=body
+        )
+        if resp.status_code == 200:
+            return resp.json()["redact_id"]
+        return self._handle_error(resp)
+
+    def redact_status(self, redact_id: str) -> dict:
+        """Check the status of a user event redaction job
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#check-the-status-of-a-redaction-process
+
+        Args:
+            redact_id (str): redaction job ID returned by redact_events()
+
+        Returns:
+            dict: status dictionary containing status and optional failed_redactions/error
+        """
+        encoded_id = self.quote_path(redact_id)
+        resp = self.connection.request(
+            "GET",
+            self.admin_patterns(f"/user/redact_status/{encoded_id}", 1)
+        )
+        if resp.status_code == 200:
+            return resp.json()
+        return self._handle_error(resp)
 
 
 class _Device(Admin):
@@ -955,6 +1289,28 @@ class _Device(Admin):
                 return False, data["errcode"], data["error"]
             else:
                 raise SynapseException(data["errcode"], data["error"])
+
+    def create(self, userid: str, device_id: str) -> bool:
+        """Create a device for a user
+
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/user_admin_api.md#create-a-device
+
+        Args:
+            userid (str): the owner of the new device
+            device_id (str): the device ID to create
+
+        Returns:
+            bool: True on HTTP 200, or (False, error_dict) when suppressed
+        """
+        userid = self.validate_username(userid)
+        resp = self.connection.request(
+            "POST",
+            self.admin_patterns(f"/users/{userid}/devices", 2),
+            json={"device_id": device_id}
+        )
+        if resp.status_code == 200:
+            return True
+        return self._handle_error(resp)
 
     def delete(self, userid: str, device: Union[str, list]) -> bool:
         """Delete active device(s)
@@ -1127,31 +1483,31 @@ class _RegistrationTokens(Admin):
     def create(
         self,
         token: str = None,
-        uses_allowed: int = None,
-        expiry_time: int = None,
+        uses_allowed: Union[int, None] = _UNSET,
+        expiry_time: Union[int, None] = _UNSET,
         length: int = None
     ) -> dict:
         """Create a registration token
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/usage/administration/admin_api/registration_tokens.md#create-token
+        https://github.com/element-hq/synapse/blob/develop/docs/usage/administration/admin_api/registration_tokens.md#create-token
 
         Args:
             token (str, optional): equivalent to "token". Defaults to None (randomly generated).  # noqa: E501
-            uses_allowed (int, optional): equivalent to "uses_allowed". Defaults to None.
-            expiry_time (int, optional): equivalent to "expiry_time". Defaults to None.
+            uses_allowed (Union[int, None], optional): equivalent to "uses_allowed". Omit for server default.
+            expiry_time (Union[int, None], optional): equivalent to "expiry_time". Omit for server default.
             length (int, optional): equivalent to "length". Defaults to None.
 
         Returns:
             dict: details of created token
         """
         body = {}
-        if token:
+        if token is not None:
             body["token"] = token
-        if uses_allowed:
+        if uses_allowed is not _UNSET:
             body["uses_allowed"] = uses_allowed
-        if expiry_time:
+        if expiry_time is not _UNSET:
             body["expiry_time"] = expiry_time
-        if length:
+        if length is not None:
             body["length"] = length
 
         resp = self.connection.request(
@@ -1159,37 +1515,32 @@ class _RegistrationTokens(Admin):
             self.admin_patterns("registration_tokens/new", 1),
             json=body
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()
+        return self._handle_error(resp)
 
     def update(
         self,
         token: str,
-        uses_allowed: int = None,
-        expiry_time: int = None
+        uses_allowed: Union[int, None] = _UNSET,
+        expiry_time: Union[int, None] = _UNSET
     ) -> dict:
         """Update a registration token
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/usage/administration/admin_api/registration_tokens.md#update-token
+        https://github.com/element-hq/synapse/blob/develop/docs/usage/administration/admin_api/registration_tokens.md#update-token
 
         Args:
             token (str): equivalent to "token".
-            uses_allowed (int, optional): equivalent to "uses_allowed". Defaults to None.  # noqa: E501
-            expiry_time (int, optional): equivalent to "expiry_time". Defaults to None.  # noqa: E501
+            uses_allowed (Union[int, None], optional): equivalent to "uses_allowed". Pass None to reset to unlimited.  # noqa: E501
+            expiry_time (Union[int, None], optional): equivalent to "expiry_time". Pass None to never expire.  # noqa: E501
 
         Returns:
             dict: new details of the token
         """
         body = {}
-        if uses_allowed:
+        if uses_allowed is not _UNSET:
             body["uses_allowed"] = uses_allowed
-        if expiry_time:
+        if expiry_time is not _UNSET:
             body["expiry_time"] = expiry_time
 
         resp = self.connection.request(
@@ -1197,14 +1548,9 @@ class _RegistrationTokens(Admin):
             self.admin_patterns(f"registration_tokens/{token}", 1),
             json=body
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()
+        return self._handle_error(resp)
 
     def delete(
         self,
