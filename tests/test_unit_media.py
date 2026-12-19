@@ -1,0 +1,115 @@
+import pytest
+from synapse_admin import Media
+from synapse_admin.base import Contents, SynapseException, Utility
+from conftest import attach_mock_transport, make_json_response
+
+
+ERR_BODY = {"errcode": "M_NOT_FOUND", "error": "Not found"}
+
+
+def make_media(suppress_exception=False, callback=None):
+    media = Media("example.com", 443, "tok", "https://", suppress_exception=suppress_exception)
+    if callback is not None:
+        attach_mock_transport(media, callback)
+    return media
+
+
+def test_delete_local_media_by_condition_keep_profiles_and_call_time_ts(monkeypatch):
+    seen = []
+    times = iter([1000, 2000])
+    monkeypatch.setattr(Utility, "get_current_time", staticmethod(lambda offset=0: next(times)))
+
+    def handler(request):
+        seen.append((request.method, request.url.path, dict(request.url.params)))
+        return make_json_response({"deleted_media": ["m1"], "total": 1})
+
+    media = make_media(callback=handler)
+    res = media.delete_local_media_by_condition(keep_profiles=False)
+    assert isinstance(res, Contents) and res == ["m1"]
+    media.delete_local_media_by_condition(keep_profiles=True)
+
+    assert seen[0][2]["keep_profiles"] == "false"
+    assert seen[0][2]["before_ts"] == "1000"
+    assert seen[1][2]["keep_profiles"] == "true"
+    assert seen[1][2]["before_ts"] == "2000"
+
+
+def test_purge_remote_media_and_delete_media_remote_timestamp(monkeypatch):
+    seen = []
+    monkeypatch.setattr(Utility, "get_current_time", staticmethod(lambda offset=0: 5555))
+
+    def handler(request):
+        seen.append((request.url.path, dict(request.url.params)))
+        return make_json_response({"deleted": 4, "deleted_media": [], "total": 0})
+
+    media = make_media(callback=handler)
+    assert media.purge_remote_media() == 4
+    assert media.delete_media(remote=True, timestamp=1234) == 4
+    assert media.delete_media(keep_profiles=False) == []
+
+    assert seen[0] == ("/_synapse/admin/v1/purge_media_cache", {"before_ts": "5555"})
+    assert seen[1] == ("/_synapse/admin/v1/purge_media_cache", {"before_ts": "1234"})
+    assert seen[2] == (
+        "/_synapse/admin/v1/media/delete",
+        {"before_ts": "5555", "size_gt": "0", "keep_profiles": "false"},
+    )
+
+
+def test_statistics_uses_order_by_and_handles_errors():
+    seen = {}
+
+    def handler(request):
+        seen["params"] = dict(request.url.params)
+        return make_json_response({"users": [], "total": 0})
+
+    media = make_media(callback=handler)
+    res = media.statistics(orderby="media_count", from_ts=0, until_ts=10)
+    assert isinstance(res, Contents)
+    assert seen["params"]["order_by"] == "media_count"
+    assert seen["params"]["from_ts"] == "0"
+    assert seen["params"]["until_ts"] == "10"
+
+
+def test_new_media_and_statistics_endpoints():
+    calls = []
+
+    def handler(request):
+        calls.append((request.method, request.url.path, dict(request.url.params)))
+        if request.url.path == "/_synapse/admin/v1/media/remote.org/abc123":
+            return make_json_response({"media_info": {"media_id": "abc123", "media_origin": "remote.org"}})
+        if request.url.path == "/_synapse/admin/v1/media/quarantine_changes":
+            return make_json_response({"next_batch": 5, "changes": [{"media_id": "abc123", "quarantined": True}]})
+        if request.url.path == "/_synapse/admin/v1/statistics/database/rooms":
+            return make_json_response({"rooms": [{"room_id": "!r:example.com", "estimated_size": 100}]})
+        return make_json_response({}, status_code=404)
+
+    media = make_media(callback=handler)
+    assert media.query_media("remote.org", "mxc://remote.org/abc123")["media_id"] == "abc123"
+    assert media.quarantine_changes(2)["next_batch"] == 5
+    assert media.largest_rooms() == [{"room_id": "!r:example.com", "estimated_size": 100}]
+    assert media.database_rooms() == [{"room_id": "!r:example.com", "estimated_size": 100}]
+    assert calls[1][2] == {"from": "2"}
+
+
+def test_media_error_and_suppression():
+    def err_handler(request):
+        return make_json_response(ERR_BODY, status_code=404)
+
+    media = make_media(suppress_exception=False, callback=err_handler)
+    with pytest.raises(SynapseException):
+        media.statistics()
+    with pytest.raises(SynapseException):
+        media.delete_local_media_by_condition(timestamp=100)
+    with pytest.raises(SynapseException):
+        media.query_media("example.com", "abc")
+    with pytest.raises(SynapseException):
+        media.quarantine_changes()
+    with pytest.raises(SynapseException):
+        media.largest_rooms()
+
+    suppressed = make_media(suppress_exception=True, callback=err_handler)
+    assert suppressed.statistics() == (False, ERR_BODY)
+    assert suppressed.delete_local_media_by_condition(timestamp=100) == (False, ERR_BODY)
+    assert suppressed.query_media("example.com", "abc") == (False, ERR_BODY)
+    assert suppressed.quarantine_changes() == (False, ERR_BODY)
+    assert suppressed.largest_rooms() == (False, ERR_BODY)

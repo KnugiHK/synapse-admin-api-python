@@ -20,10 +20,14 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE."""
 
+import os
 import pytest
 from synapse_admin.base import SynapseException, HTTPConnection
 from synapse_admin import Room
 
+
+if not os.path.exists("synapse_test/admin.token"):
+    pytest.skip("synapse_test environment not available", allow_module_level=True)
 
 with open("synapse_test/admin.token", "r") as f:
     admin_access_token = f.read().replace("\n", "")
@@ -159,7 +163,7 @@ def test_room_set_admin():
     assert room_handler.set_admin(roomid, "test1")
     resp = test1_conn.request(
         "POST",
-        f"/_matrix/client/r0/rooms/{roomid}/upgrade",
+        f"/_matrix/client/v3/rooms/{roomid}/upgrade",
         {"new_version": "6"}
     )
     roomid = resp.json()["replacement_room"]

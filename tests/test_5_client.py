@@ -20,10 +20,14 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE."""
 
+import os
 import pytest
 from synapse_admin.base import SynapseException
 from synapse_admin.client import ClientAPI
 
+
+if not os.path.exists("synapse_test/admin.token"):
+    pytest.skip("synapse_test environment not available", allow_module_level=True)
 
 with open("synapse_test/admin.token", "r") as f:
     admin_access_token = f.read().replace("\n", "")

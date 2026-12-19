@@ -20,12 +20,16 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE."""
 
+import os
 import pytest
 import time
 from synapse_admin import Management, Room, User
 from synapse_admin.base import HTTPConnection, SynapseException, Utility
 from uuid import uuid4
 
+
+if not os.path.exists("synapse_test/admin.token"):
+    pytest.skip("synapse_test environment not available", allow_module_level=True)
 
 with open("synapse_test/admin.token", "r") as f:
     admin_access_token = f.read().replace("\n", "")
@@ -69,8 +73,9 @@ def test_management_announce_all():
 
 def test_management_version():
     version = mgt_handler.version()
-    assert hasattr(version, "server") and hasattr(version, "python")
-    assert isinstance(version.server, str) and isinstance(version.python, str)
+    assert hasattr(version, "server_version") and not hasattr(version, "python")
+    assert isinstance(version.server_version, str)
+    assert version.server == version.server_version
 
 
 def create_report():
@@ -78,14 +83,14 @@ def create_report():
     shared_variable.append(roomid)
     resp = test1_conn.request(
         "PUT",
-        f"/_matrix/client/r0/rooms/{roomid}/send/m.room.message/{uuid4()}",
+        f"/_matrix/client/v3/rooms/{roomid}/send/m.room.message/{uuid4()}",
         {"msgtype": "m.text", "body": "Test, report this"}
     )
     test1_msgid = resp.json()["event_id"]
     shared_variable.append(test1_msgid)
     resp = test2_conn.request(
         "POST",
-        f"/_matrix/client/r0/rooms/{roomid}/report/{test1_msgid}",
+        f"/_matrix/client/v3/rooms/{roomid}/report/{test1_msgid}",
         {"score": -100, "reason": "Reporting"}
     )
     return resp.json()

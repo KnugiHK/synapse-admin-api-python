@@ -29,6 +29,9 @@ from synapse_admin import User
 from synapse_admin.base import Admin, Client, Utility, Contents
 
 
+if not os.path.exists("synapse_test/admin.token"):
+    pytest.skip("synapse_test environment not available", allow_module_level=True)
+
 with open("synapse_test/admin.token", "r") as f:
     admin_access_token = f.read().replace("\n", "")
 
@@ -167,12 +170,17 @@ def test_base_validate_room():
     assert validate_room("!room:localhost") == "!room:localhost"
 
 
-def test_base_validate_group():
-    validate_group = base_handler.validate_group
-    assert validate_group("group") == "+group:localhost"
-    assert validate_group("+group") == "+group:localhost"
-    assert validate_group("group:localhost") == "+group:localhost"
-    assert validate_group("+group:localhost") == "+group:localhost"
+def test_base_validate_room_or_alias():
+    validate_room_or_alias = base_handler.validate_room_or_alias
+    assert validate_room_or_alias("room") == "!room:localhost"
+    assert validate_room_or_alias("!room") == "!room:localhost"
+    assert validate_room_or_alias("!room:other.org") == "!room:other.org"
+    assert validate_room_or_alias("#alias:other.org") == "#alias:other.org"
+
+
+def test_base_quote_path():
+    assert base_handler.quote_path("#alias:other.org") == "%23alias%3Aother.org"
+    assert base_handler.quote_path("a/b@c:d") == "a%2Fb%40c%3Ad"
 
 
 def test_base_validate_alias():

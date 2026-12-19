@@ -30,6 +30,9 @@ from synapse_admin.base import HTTPConnection, SynapseException, Utility
 from uuid import uuid4
 
 
+if not os.path.exists("synapse_test/admin.token"):
+    pytest.skip("synapse_test environment not available", allow_module_level=True)
+
 with open("synapse_test/admin.token", "r") as f:
     admin_access_token = f.read().replace("\n", "")
 
@@ -56,7 +59,7 @@ def query_media(mediaid):
     mediaid = media_handler.extract_media_id(mediaid)
     return test1_conn.request(
         "HEAD",
-        f"/_matrix/media/r0/download/localhost/{mediaid}"
+        f"/_matrix/media/v3/download/localhost/{mediaid}"
     )
 
 
@@ -70,7 +73,7 @@ def upload_media():
     global media_id
     media_id = []
     http_client = httpx.Client()
-    endpoint = "http://localhost:8008/_matrix/media/r0/upload"
+    endpoint = "http://localhost:8008/_matrix/media/v3/upload"
     testing_media = get_testing_media()
     test1_media = testing_media[:2]
     admin1_media = testing_media[2:]
@@ -103,7 +106,7 @@ def post_media():
         filename = f"image{index + 1}.jpg"
         resp = test1_conn.request(
             "PUT",
-            f"/_matrix/client/r0/rooms/{reference_room}"
+            f"/_matrix/client/v3/rooms/{reference_room}"
             f"/send/m.room.message/{uuid4()}",
             {
                 "body": filename,
