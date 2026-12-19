@@ -174,14 +174,9 @@ class Room(Admin):
             "GET",
             self.admin_patterns(f"/rooms/{roomid}", 1),
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()
+        return self._handle_error(resp)
 
     def list_members(self, roomid: str) -> Contents:
         """List all members in the room
@@ -199,14 +194,10 @@ class Room(Admin):
             "GET",
             self.admin_patterns(f"/rooms/{roomid}/members", 1),
         )
-        data = resp.json()
         if resp.status_code == 200:
+            data = resp.json()
             return Contents(data["members"], data["total"])
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def create(
         self,
@@ -267,11 +258,12 @@ class Room(Admin):
         room_name: str = None,
         message: str = None,
         block: bool = False,
-        purge: bool = True
+        purge: bool = True,
+        force_purge: bool = None
     ) -> dict:
         """Delete a room
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/rooms.md#version-1-old-version
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/rooms.md#version-1-old-version
 
         Args:
             roomid (str): the room you want to delete
@@ -280,6 +272,7 @@ class Room(Admin):
             message (str, optional): equivalent to "message". Defaults to None.
             block (bool, optional): equivalent to "block". Defaults to False.
             purge (bool, optional): whether or not to purge all information of the rooom from the database. Defaults to True.
+            force_purge (bool, optional): equivalent to "force_purge". Defaults to None.
 
         Returns:
             dict: a dict containing kicked_users, failed_tokick_users, local_aliases, new_room_id
@@ -293,20 +286,17 @@ class Room(Admin):
             data["room_name"] = room_name
         if message is not None:
             data["message"] = message
+        if force_purge is not None:
+            data["force_purge"] = force_purge
 
         resp = self.connection.request(
             "DELETE",
             self.admin_patterns(f"/rooms/{roomid}", 1),
             json=data,
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()
+        return self._handle_error(resp)
 
     def set_admin(self, roomid: str, userid: str = None) -> bool:
         """Set a member to be the admin in the room
@@ -529,14 +519,9 @@ class Room(Admin):
             "GET",
             self.admin_patterns(f"/rooms/{roomid}/context/{event_id}", 1),
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()
+        return self._handle_error(resp)
 
     def delete_async(
         self,
@@ -581,14 +566,9 @@ class Room(Admin):
             self.admin_patterns(f"/rooms/{roomid}", 2),
             json=data,
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["delete_id"]
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["delete_id"]
+        return self._handle_error(resp)
 
     def delete_status(
         self,
@@ -634,14 +614,9 @@ class Room(Admin):
             "GET",
             self.admin_patterns(f"/rooms/{roomid}/delete_status", 2),
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["results"]
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["results"]
+        return self._handle_error(resp)
 
     def delete_status_id(self, deleteid: str) -> dict:
         """Query the deletion of room by id
@@ -658,14 +633,9 @@ class Room(Admin):
             "GET",
             self.admin_patterns(f"/rooms/delete_status/{deleteid}", 2),
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()
+        return self._handle_error(resp)
 
     def block(self, roomid: str, blocked: bool = True) -> bool:
         """Block or unblock a room
@@ -685,14 +655,9 @@ class Room(Admin):
             self.admin_patterns(f"/rooms/{roomid}/block", 1),
             json={"block": blocked}
         )
-        data = resp.json()
         if resp.status_code == 200:
-            return data["block"]
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["block"]
+        return self._handle_error(resp)
 
     def block_status(self, roomid: str) -> bool:
         """Check if a room is blocked
@@ -710,12 +675,7 @@ class Room(Admin):
             "GET",
             self.admin_patterns(f"/rooms/{roomid}/block", 1)
         )
-        data = resp.json()
         if resp.status_code == 200:
             # TBD: whether return the user_id in the response.
-            return data["block"]
-        else:
-            if self.suppress_exception:
-                return False, data
-            else:
-                raise SynapseException(data["errcode"], data["error"])
+            return resp.json()["block"]
+        return self._handle_error(resp)
