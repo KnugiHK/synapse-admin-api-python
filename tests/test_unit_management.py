@@ -215,3 +215,31 @@ def test_management_error_and_suppression():
     assert suppressed._federation_list("matrix.org") == (False, ERR_BODY)
     assert suppressed.reset_connection("matrix.org") == (False, ERR_BODY)
     assert suppressed.federation_room("matrix.org") == (False, ERR_BODY)
+
+
+def test_management_path_quoting():
+    calls = []
+
+    def handler(request):
+        raw_path = request.url.raw_path.decode("ascii").split("?")[0]
+        calls.append((request.method, raw_path))
+        if "/purge_history/" in raw_path:
+            return make_json_response({"purge_id": "p1"})
+        if "/purge_history_status/" in raw_path:
+            return make_json_response({"status": "complete"})
+        if request.method == "GET" and "/experimental_features/" in raw_path:
+            return make_json_response({"features": {}})
+        return make_json_response({})
+
+    mgt = make_mgt(callback=handler)
+    mgt.purge_history("!r/1#a:example.com", 100)
+    mgt.purge_history_status("p/1?x=1")
+    mgt.experimental_features_get("@a/b#c:example.com")
+    mgt.experimental_features_set("@a/b#c:example.com", {"msc3575": True})
+    mgt._federation_list("srv:8448/bad")
+
+    assert calls[0] == ("POST", "/_synapse/admin/v1/purge_history/%21r%2F1%23a%3Aexample.com")
+    assert calls[1] == ("GET", "/_synapse/admin/v1/purge_history_status/p%2F1%3Fx%3D1")
+    assert calls[2] == ("GET", "/_synapse/admin/v1/experimental_features/%40a%2Fb%23c%3Aexample.com")
+    assert calls[3] == ("PUT", "/_synapse/admin/v1/experimental_features/%40a%2Fb%23c%3Aexample.com")
+    assert calls[4] == ("GET", "/_synapse/admin/v1/federation/destinations/srv%3A8448%2Fbad")

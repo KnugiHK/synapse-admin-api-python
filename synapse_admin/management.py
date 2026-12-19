@@ -354,9 +354,10 @@ class Management(Admin):
             data["purge_up_to_event_id"] = event_id_ts
         elif isinstance(event_id_ts, int):
             data["purge_up_to_ts"] = event_id_ts
+        encoded_room = self.quote_path(roomid)
         resp = self.connection.request(
             "POST",
-            self.admin_patterns(f"/purge_history/{roomid}", 1),
+            self.admin_patterns(f"/purge_history/{encoded_room}", 1),
             json=data
         )
         if resp.status_code == 200:
@@ -374,9 +375,10 @@ class Management(Admin):
         Returns:
             str: the status of the purge job
         """
+        encoded_purge = self.quote_path(purge_id)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/purge_history_status/{purge_id}", 1)
+            self.admin_patterns(f"/purge_history_status/{encoded_purge}", 1)
         )
         if resp.status_code == 200:
             return resp.json()["status"]
@@ -443,9 +445,10 @@ class Management(Admin):
         Returns:
             dict: a dict with all details of the report
         """
+        encoded_report = self.quote_path(reportid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/event_reports/{reportid}", 1)
+            self.admin_patterns(f"/event_reports/{encoded_report}", 1)
         )
         if resp.status_code == 200:
             return resp.json()
@@ -462,9 +465,10 @@ class Management(Admin):
         Returns:
             bool: True on HTTP 200, or (False, error_dict) when suppressed
         """
+        encoded_report = self.quote_path(reportid)
         resp = self.connection.request(
             "DELETE",
-            self.admin_patterns(f"/event_reports/{reportid}", 1)
+            self.admin_patterns(f"/event_reports/{encoded_report}", 1)
         )
         if resp.status_code == 200:
             return True
@@ -669,9 +673,10 @@ class Management(Admin):
             dict: mapping of feature name to bool
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/experimental_features/{userid}", 1),
+            self.admin_patterns(f"/experimental_features/{encoded_user}", 1),
         )
         if resp.status_code == 200:
             return resp.json()["features"]
@@ -694,9 +699,10 @@ class Management(Admin):
                 f"Argument 'features' must be a dict not a {type(features)}"
             )
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "PUT",
-            self.admin_patterns(f"/experimental_features/{userid}", 1),
+            self.admin_patterns(f"/experimental_features/{encoded_user}", 1),
             json={"features": features},
         )
         if resp.status_code == 200:
@@ -858,9 +864,10 @@ class Management(Admin):
         Returns:
             dict: details of retry timing
         """
+        encoded_dest = self.quote_path(destination)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/federation/destinations/{destination}", 1)
+            self.admin_patterns(f"/federation/destinations/{encoded_dest}", 1)
         )
         if resp.status_code == 200:
             return resp.json()
@@ -877,10 +884,11 @@ class Management(Admin):
         Returns:
             bool: whether or not the connection reset successfully
         """
+        encoded_dest = self.quote_path(destination)
         resp = self.connection.request(
             "POST",
             self.admin_patterns(
-                f"/federation/destinations/{destination}/reset_connection",
+                f"/federation/destinations/{encoded_dest}/reset_connection",
                 1
             ),
             json={}
@@ -909,10 +917,11 @@ class Management(Admin):
         Returns:
             Contents: A list of federated room
         """
+        encoded_dest = self.quote_path(destination)
         resp = self.connection.request(
             "GET",
             self.admin_patterns(
-                f"/federation/destinations/{destination}/rooms",
+                f"/federation/destinations/{encoded_dest}/rooms",
                 1
             ),
             params={"from": _from, "limit": limit, "dir": _dir}

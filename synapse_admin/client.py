@@ -139,9 +139,10 @@ class ClientAPI(Admin):
             bool: success or not
         """
         roomid = self.validate_room(roomid)
+        encoded_room = self.quote_path(roomid)
         resp = self.connection.request(
             "POST",
-            f"{ClientAPI.BASE_PATH}/rooms/{roomid}/leave",
+            f"{ClientAPI.BASE_PATH}/rooms/{encoded_room}/leave",
             json={}
         )
         if resp.status_code == 200:

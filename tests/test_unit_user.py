@@ -243,13 +243,13 @@ def test_new_user_endpoints():
     ) == "red-1"
     assert user.redact_status("red-1") == {"status": "complete", "failed_redactions": {}}
 
-    assert calls[0][0] == "PUT" and calls[0][1] == "/_synapse/admin/v1/suspend/@alice:example.com"
+    assert calls[0][0] == "PUT" and calls[0][1] == "/_synapse/admin/v1/suspend/%40alice%3Aexample.com"
     assert calls[0][3] == {"suspend": True}
     assert calls[2][2] == {"from_ts": "1000"}
     assert calls[3][2] == {"from_ts": "2000"}
     assert calls[5][1] == "/_synapse/admin/v1/auth_providers/oidc%2Ffoo/users/user%40bar%3Abaz%2Fqux"
     assert calls[6][1] == "/_synapse/admin/v1/threepid/email/users/alice%40example.com"
-    assert calls[7][0] == "POST" and calls[7][1] == "/_synapse/admin/v1/user/@alice:example.com/redact"
+    assert calls[7][0] == "POST" and calls[7][1] == "/_synapse/admin/v1/user/%40alice%3Aexample.com/redact"
     assert calls[7][3] == {
         "rooms": [],
         "reason": "spam",
@@ -371,3 +371,27 @@ def test_device_and_registration_token_path_quoting():
     assert calls[3] == ("GET", "/_synapse/admin/v1/registration_tokens/tok%2F1")
     assert calls[4] == ("PUT", "/_synapse/admin/v1/registration_tokens/tok%232")
     assert calls[5] == ("DELETE", "/_synapse/admin/v1/registration_tokens/tok%3F3")
+
+
+def test_core_user_path_quoting_and_username_available_params():
+    calls = []
+
+    def handler(request):
+        raw_path = request.url.raw_path.decode("ascii").split("?")[0]
+        calls.append((request.method, raw_path, dict(request.url.params)))
+        if raw_path == "/_synapse/admin/v1/username_available":
+            return make_json_response({"available": True})
+        if raw_path.endswith("/redact"):
+            return make_json_response({"redact_id": "r1"})
+        return make_json_response({})
+
+    user = make_user(callback=handler)
+    user.query("@a/b?c#d:example.com")
+    user.suspend("@a/b?c#d:example.com")
+    user.redact_events("@a/b?c#d:example.com", [])
+    assert user.username_available("a?b#c&d=e") is True
+
+    assert calls[0][1] == "/_synapse/admin/v2/users/%40a%2Fb%3Fc%23d%3Aexample.com"
+    assert calls[1][1] == "/_synapse/admin/v1/suspend/%40a%2Fb%3Fc%23d%3Aexample.com"
+    assert calls[2][1] == "/_synapse/admin/v1/user/%40a%2Fb%3Fc%23d%3Aexample.com/redact"
+    assert calls[3] == ("GET", "/_synapse/admin/v1/username_available", {"username": "a?b#c&d=e"})

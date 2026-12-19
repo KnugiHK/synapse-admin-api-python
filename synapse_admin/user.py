@@ -292,9 +292,10 @@ class User(Admin):
             body["user_type"] = user_type
 
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "PUT",
-            self.admin_patterns(f"/users/{userid}", 2),
+            self.admin_patterns(f"/users/{encoded_user}", 2),
             json=body
         )
         if resp.status_code == 200 or resp.status_code == 201:
@@ -313,9 +314,10 @@ class User(Admin):
             dict: account information
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/users/{userid}", 2)
+            self.admin_patterns(f"/users/{encoded_user}", 2)
         )
         if resp.status_code == 200 or resp.status_code == 201:
             return resp.json()
@@ -333,9 +335,10 @@ class User(Admin):
             list: list of sessions
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/whois/{userid}", 1)
+            self.admin_patterns(f"/whois/{encoded_user}", 1)
         )
         if resp.status_code == 200:
             data = resp.json()["devices"][""]
@@ -355,9 +358,10 @@ class User(Admin):
             bool: True on HTTP 200, or (False, error_dict) when suppressed
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "POST",
-            self.admin_patterns(f"/deactivate/{userid}", 1),
+            self.admin_patterns(f"/deactivate/{encoded_user}", 1),
             json={"erase": erase}
         )
         if resp.status_code == 200:
@@ -382,9 +386,10 @@ class User(Admin):
                 f"bool not a {type(suspend)}"
             )
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "PUT",
-            self.admin_patterns(f"/suspend/{userid}", 1),
+            self.admin_patterns(f"/suspend/{encoded_user}", 1),
             json={"suspend": suspend}
         )
         if resp.status_code == 200:
@@ -429,11 +434,12 @@ class User(Admin):
             bool: success or not
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         if password is None:
             password = Utility.get_password()
         resp = self.connection.request(
             "POST",
-            self.admin_patterns(f"/reset_password/{userid}", 1),
+            self.admin_patterns(f"/reset_password/{encoded_user}", 1),
             json={"new_password": password, "logout_devices": logout}
         )
         if resp.status_code == 200:
@@ -452,9 +458,10 @@ class User(Admin):
             bool: is or is not an admin
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/users/{userid}/admin", 1)
+            self.admin_patterns(f"/users/{encoded_user}/admin", 1)
         )
         if resp.status_code == 200:
             return resp.json()["admin"]
@@ -484,9 +491,10 @@ class User(Admin):
                 f"boolean but not {type(activate)}."
             )
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "PUT",
-            self.admin_patterns(f"/users/{userid}/admin", 1),
+            self.admin_patterns(f"/users/{encoded_user}/admin", 1),
             json={"admin": activate}
         )
         if resp.status_code == 200:
@@ -506,9 +514,10 @@ class User(Admin):
             dict: mapping of room_id to membership state
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/users/{userid}/memberships", 1)
+            self.admin_patterns(f"/users/{encoded_user}/memberships", 1)
         )
         if resp.status_code == 200:
             return resp.json()["memberships"]
@@ -526,9 +535,10 @@ class User(Admin):
             Contents: list of joined_room
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/users/{userid}/joined_rooms", 1)
+            self.admin_patterns(f"/users/{encoded_user}/joined_rooms", 1)
         )
         if resp.status_code == 200:
             data = resp.json()
@@ -553,9 +563,10 @@ class User(Admin):
                 f"int not a {type(from_ts)}"
             )
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/users/{userid}/sent_invite_count", 1),
+            self.admin_patterns(f"/users/{encoded_user}/sent_invite_count", 1),
             params={"from_ts": from_ts}
         )
         if resp.status_code == 200:
@@ -580,10 +591,11 @@ class User(Admin):
                 f"int not a {type(from_ts)}"
             )
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "GET",
             self.admin_patterns(
-                f"/users/{userid}/cumulative_joined_room_count",
+                f"/users/{encoded_user}/cumulative_joined_room_count",
                 1
             ),
             params={"from_ts": from_ts}
@@ -830,9 +842,10 @@ class User(Admin):
                     "for details please read the documentation."
                 )
             params["order_by"] = order_by
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/users/{userid}/media", 1),
+            self.admin_patterns(f"/users/{encoded_user}/media", 1),
             params=params
         )
         if resp.status_code == 200:
@@ -853,10 +866,11 @@ class User(Admin):
             int: updatable_without_uia_before_ms timestamp in milliseconds
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "POST",
             self.admin_patterns(
-                f"/users/{userid}/_allow_cross_signing_replacement_without_uia",
+                f"/users/{encoded_user}/_allow_cross_signing_replacement_without_uia",
                 1
             ),
             json={}
@@ -888,9 +902,10 @@ class User(Admin):
             )
 
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "POST",
-            self.admin_patterns(f"/users/{userid}/login", 1),
+            self.admin_patterns(f"/users/{encoded_user}/login", 1),
             json=data
         )
         if resp.status_code == 200:
@@ -910,10 +925,11 @@ class User(Admin):
                 or empty dict {} when no override is configured
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "GET",
             self.admin_patterns(
-                f"/users/{userid}/"
+                f"/users/{encoded_user}/"
                 "override_ratelimit",
                 1
             )
@@ -939,11 +955,12 @@ class User(Admin):
             Tuple[int, int]: the current messages per second and burst count
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         data = {"messages_per_second": mps, "burst_count": bc}
         resp = self.connection.request(
             "POST",
             self.admin_patterns(
-                f"/users/{userid}/"
+                f"/users/{encoded_user}/"
                 "override_ratelimit",
                 1
             ),
@@ -977,10 +994,11 @@ class User(Admin):
             bool: success or not
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "DELETE",
             self.admin_patterns(
-                f"/users/{userid}/"
+                f"/users/{encoded_user}/"
                 "override_ratelimit",
                 1
             )
@@ -1001,9 +1019,10 @@ class User(Admin):
             Contents: list of pushers
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/users/{userid}/pushers", 1)
+            self.admin_patterns(f"/users/{encoded_user}/pushers", 1)
         )
         if resp.status_code == 200:
             data = resp.json()
@@ -1023,9 +1042,10 @@ class User(Admin):
         """
         print("WARNING! This action may Undermine the TRUST of YOUR USERS.")
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "POST",
-            self.admin_patterns(f"/users/{userid}/shadow_ban", 1)
+            self.admin_patterns(f"/users/{encoded_user}/shadow_ban", 1)
         )
         if resp.status_code == 200:
             return True
@@ -1048,7 +1068,8 @@ class User(Admin):
         """
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/username_available?username={userid}", 1)
+            self.admin_patterns("/username_available", 1),
+            params={"username": userid}
         )
         data = resp.json()
         if "available" in data:
@@ -1070,9 +1091,10 @@ class User(Admin):
             bool: success or not
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "DELETE",
-            self.admin_patterns(f"/users/{userid}/shadow_ban", 1)
+            self.admin_patterns(f"/users/{encoded_user}/shadow_ban", 1)
         )
         if resp.status_code == 200:
             return True
@@ -1090,9 +1112,10 @@ class User(Admin):
             dict: a dict containing the account data
         """
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "GET",
-            self.admin_patterns(f"/users/{userid}/accountdata", 1)
+            self.admin_patterns(f"/users/{encoded_user}/accountdata", 1)
         )
         if resp.status_code == 200:
             return resp.json()["account_data"]
@@ -1191,9 +1214,10 @@ class User(Admin):
             if val is not None:
                 body[key] = val
         userid = self.validate_username(userid)
+        encoded_user = self.quote_path(userid)
         resp = self.connection.request(
             "POST",
-            self.admin_patterns(f"/user/{userid}/redact", 1),
+            self.admin_patterns(f"/user/{encoded_user}/redact", 1),
             json=body
         )
         if resp.status_code == 200:
