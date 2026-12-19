@@ -137,12 +137,12 @@ def test_media_statistics():
     """TODO: from_ts, until_ts"""
     assert upload_media()
     stats = media_handler.statistics()
-    assert stats[0]["user_id"] == "@test1:localhost"
-    assert stats[0]["media_count"] == 2
-    assert stats[0]["media_length"] == 1418007
-    assert stats[1]["user_id"] == "@admin1:localhost"
-    assert stats[1]["media_count"] == 3
-    assert stats[1]["media_length"] == 10761727
+    assert stats[0]["user_id"] == "@admin1:localhost"
+    assert stats[0]["media_count"] == 3
+    assert stats[0]["media_length"] == 10761727
+    assert stats[1]["user_id"] == "@test1:localhost"
+    assert stats[1]["media_count"] == 2
+    assert stats[1]["media_length"] == 1418007
 
     stats = media_handler.statistics(
         limit=1,
@@ -287,7 +287,7 @@ def test_media_delete_media_by_user():
     assert media_handler.delete_media_by_user(
         "admin1",
         1,
-        _dir="b"
+        _dir="f"
     ) == [admin_media[1]]
     assert media_handler.delete_media_by_user("test1") == test_media
     assert media_handler.delete_media_by_user("admin1") == [admin_media[0]]

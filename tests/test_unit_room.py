@@ -140,3 +140,23 @@ def test_room_error_and_suppression():
     assert suppressed.timestamp_to_event("!r:example.com", 100) == (False, ERR_BODY)
     assert suppressed.hierarchy("!r:example.com") == (False, ERR_BODY)
     assert suppressed.forward_extremities_check("!r:example.com") == (False, ERR_BODY)
+    assert suppressed.details("!r:example.com") == (False, ERR_BODY)
+    assert suppressed.list_members("!r:example.com") == (False, ERR_BODY)
+    assert suppressed.delete("!r:example.com") == (False, ERR_BODY)
+    assert suppressed.block("!r:example.com") == (False, ERR_BODY)
+    assert suppressed.block_status("!r:example.com") == (False, ERR_BODY)
+
+
+def test_room_delete_force_purge():
+    from conftest import request_json
+    bodies = []
+
+    def handler(request):
+        bodies.append(request_json(request))
+        return make_json_response({"kicked_users": [], "failed_to_kick_users": [], "local_aliases": []})
+
+    room = make_room(callback=handler)
+    room.delete("!r:example.com")
+    room.delete("!r:example.com", force_purge=True)
+    assert "force_purge" not in bodies[0]
+    assert bodies[1]["force_purge"] is True

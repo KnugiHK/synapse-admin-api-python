@@ -56,18 +56,55 @@ def test_purge_remote_media_and_delete_media_remote_timestamp(monkeypatch):
 
 
 def test_statistics_uses_order_by_and_handles_errors():
-    seen = {}
+    calls = []
 
     def handler(request):
-        seen["params"] = dict(request.url.params)
+        calls.append(dict(request.url.params))
         return make_json_response({"users": [], "total": 0})
 
     media = make_media(callback=handler)
     res = media.statistics(orderby="media_count", from_ts=0, until_ts=10)
     assert isinstance(res, Contents)
-    assert seen["params"]["order_by"] == "media_count"
-    assert seen["params"]["from_ts"] == "0"
-    assert seen["params"]["until_ts"] == "10"
+    assert calls[0]["dir"] == "f"
+    assert calls[0]["order_by"] == "media_count"
+    assert calls[0]["from_ts"] == "0"
+    assert calls[0]["until_ts"] == "10"
+
+    media.statistics(forward=False)
+    assert calls[1]["dir"] == "b"
+
+    media.statistics(_dir="b")
+    assert calls[2]["dir"] == "b"
+
+    with pytest.raises(ValueError):
+        media.statistics(_dir="x")
+
+
+def test_delete_media_by_user_validation_and_safe_params():
+    calls = []
+
+    def handler(request):
+        calls.append((request.method, request.url.path, dict(request.url.params)))
+        return make_json_response({"deleted_media": ["m1"], "total": 1})
+
+    media = make_media(callback=handler)
+    res = media.delete_media_by_user("alice")
+    assert isinstance(res, Contents) and res == ["m1"]
+    assert calls[0][0] == "DELETE"
+    assert calls[0][1] == "/_synapse/admin/v1/users/@alice:example.com/media"
+    assert "dir" not in calls[0][2]
+    assert "order_by" not in calls[0][2]
+
+    media.delete_media_by_user("alice", order_by="created_ts", _dir="f")
+    assert calls[1][2]["order_by"] == "created_ts"
+    assert calls[1][2]["dir"] == "f"
+
+    with pytest.raises(ValueError):
+        media.delete_media_by_user("alice", order_by="created_ts&foo=bar")
+    with pytest.raises(TypeError):
+        media.delete_media_by_user("alice", order_by=123)
+    with pytest.raises(ValueError):
+        media.delete_media_by_user("alice", _dir="invalid")
 
 
 def test_new_media_and_statistics_endpoints():
@@ -106,6 +143,24 @@ def test_media_error_and_suppression():
         media.quarantine_changes()
     with pytest.raises(SynapseException):
         media.largest_rooms()
+    with pytest.raises(SynapseException):
+        media.list_media("!r:example.com")
+    with pytest.raises(SynapseException):
+        media.quarantine_id("abc")
+    with pytest.raises(SynapseException):
+        media.quarantine_room("!r:example.com")
+    with pytest.raises(SynapseException):
+        media.quarantine_user("alice")
+    with pytest.raises(SynapseException):
+        media.quarantine_remove("abc")
+    with pytest.raises(SynapseException):
+        media.protect_media("abc")
+    with pytest.raises(SynapseException):
+        media.unprotect_media("abc")
+    with pytest.raises(SynapseException):
+        media.delete_local_media("abc")
+    with pytest.raises(SynapseException):
+        media.delete_media_by_user("alice")
 
     suppressed = make_media(suppress_exception=True, callback=err_handler)
     assert suppressed.statistics() == (False, ERR_BODY)
@@ -113,3 +168,12 @@ def test_media_error_and_suppression():
     assert suppressed.query_media("example.com", "abc") == (False, ERR_BODY)
     assert suppressed.quarantine_changes() == (False, ERR_BODY)
     assert suppressed.largest_rooms() == (False, ERR_BODY)
+    assert suppressed.list_media("!r:example.com") == (False, ERR_BODY)
+    assert suppressed.quarantine_id("abc") == (False, ERR_BODY)
+    assert suppressed.quarantine_room("!r:example.com") == (False, ERR_BODY)
+    assert suppressed.quarantine_user("alice") == (False, ERR_BODY)
+    assert suppressed.quarantine_remove("abc") == (False, ERR_BODY)
+    assert suppressed.protect_media("abc") == (False, ERR_BODY)
+    assert suppressed.unprotect_media("abc") == (False, ERR_BODY)
+    assert suppressed.delete_local_media("abc") == (False, ERR_BODY)
+    assert suppressed.delete_media_by_user("alice") == (False, ERR_BODY)

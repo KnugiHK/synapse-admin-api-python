@@ -159,7 +159,12 @@ def test_register_optional_displayname_and_admin_mac():
     res = user.register("bob", "secret", password="pw", admin=True)
     assert res["user_id"] == "@bob:example.com"
     assert "displayname" not in calls[0]
+    assert "user_type" not in calls[0]
     assert calls[0]["mac"] == user._generate_mac("n1", "bob", "pw", "secret", True)
+
+    user.register("bot1", "secret", password="pw", admin=False, user_type="bot")
+    assert calls[1]["user_type"] == "bot"
+    assert calls[1]["mac"] == user._generate_mac("n1", "bot1", "pw", "secret", False, "bot")
 
 
 def test_join_room_alias_and_remote_id():
@@ -179,22 +184,28 @@ def test_join_room_alias_and_remote_id():
 
 
 def test_list_media_order_by_validation():
-    seen = {}
+    calls = []
 
     def handler(request):
-        seen["params"] = dict(request.url.params)
+        calls.append(dict(request.url.params))
         return make_json_response({"media": [], "total": 0})
 
     user = make_user(callback=handler)
-    res = user.list_media("alice", order_by="media_length", _dir="b")
+    res = user.list_media("alice")
     assert isinstance(res, Contents)
-    assert seen["params"]["order_by"] == "media_length"
-    assert seen["params"]["dir"] == "b"
+    assert "dir" not in calls[0]
+    assert "order_by" not in calls[0]
+
+    user.list_media("alice", order_by="media_length", _dir="b")
+    assert calls[1]["order_by"] == "media_length"
+    assert calls[1]["dir"] == "b"
 
     with pytest.raises(ValueError):
         user.list_media("alice", order_by="invalid_field")
     with pytest.raises(TypeError):
         user.list_media("alice", order_by=123)
+    with pytest.raises(ValueError):
+        user.list_media("alice", _dir="x")
 
 
 def test_new_user_endpoints():
@@ -318,3 +329,22 @@ def test_user_error_and_suppression():
     assert suppressed.redact_status("bad") == (False, ERR_BODY)
     assert suppressed.devices.create("alice", "D") == (False, ERR_BODY)
     assert suppressed.deactivate("alice") == (False, ERR_BODY)
+    assert suppressed.active_sessions("alice") == (False, ERR_BODY)
+    assert suppressed.is_admin("alice") == (False, ERR_BODY)
+    assert suppressed.get_ratelimit("alice") == (False, ERR_BODY)
+    assert suppressed.data("alice") == (False, ERR_BODY)
+    assert suppressed.devices.lists("alice") == (False, ERR_BODY)
+    assert suppressed.devices.delete("alice", "D") == (False, ERR_BODY)
+    assert suppressed.devices._delete_multiple("alice", ["D1", "D2"]) == (False, ERR_BODY)
+    assert suppressed.devices.show("alice", "D") == (False, ERR_BODY)
+    assert suppressed.devices.update("alice", "D", "name") == (False, ERR_BODY)
+
+
+def test_get_ratelimit_shapes():
+    responses = iter([
+        make_json_response({}),
+        make_json_response({"messages_per_second": 5, "burst_count": 10}),
+    ])
+    user = make_user(callback=lambda request: next(responses))
+    assert user.get_ratelimit("alice") == {}
+    assert user.get_ratelimit("alice") == (5, 10)
