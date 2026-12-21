@@ -234,6 +234,10 @@ def test_media_delete_validation_and_empty_deleted_media():
         media.delete_media(remote=True, size_gt=10)
     with pytest.raises(ValueError):
         media.delete_media(remote=True, keep_profiles=False)
+    with pytest.raises(ValueError):
+        media.delete_media(mediaid="", timestamp=1234)
+    with pytest.raises(ValueError):
+        media.delete_media(mediaid=[], timestamp=1234)
     with pytest.raises(TypeError):
         media.delete_local_media_by_condition(size_gt="10")
     with pytest.raises(TypeError):

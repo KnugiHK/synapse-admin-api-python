@@ -396,7 +396,7 @@ class Media(Admin):
             or size_gt is not None
             or keep_profiles is not None
         )
-        if mediaid and has_condition:
+        if mediaid is not None and has_condition:
             raise ValueError(
                 "Argument mediaid cannot be mixed with "
                 "timestamp, size_gt and keep_profiles"
