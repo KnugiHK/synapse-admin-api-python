@@ -36,6 +36,9 @@ USER_MEDIA_ORDER = {
     "media_length", "media_type", "quarantined_by", "safe_from_quarantine"
 }
 
+# Room IDs in newer room versions (MSC4291) are domainless opaque IDs.
+DOMAINLESS_ROOM_ID = re.compile(r"^![A-Za-z0-9_-]{43}$")
+
 
 class SynapseException(Exception):
     """Error returned from the Admin API"""
@@ -571,6 +574,10 @@ class Admin():
         """
         if not roomid:
             raise ValueError("roomid must be a non-empty string")
+        if DOMAINLESS_ROOM_ID.match(roomid):
+            return roomid
+        if DOMAINLESS_ROOM_ID.match("!" + roomid):
+            return "!" + roomid
         roomid = self.validate_server(roomid)
         if roomid[0] != "!":
             roomid = "!" + roomid
@@ -591,6 +598,10 @@ class Admin():
         """
         if not room_id_or_alias:
             raise ValueError("room_id_or_alias must be a non-empty string")
+        if DOMAINLESS_ROOM_ID.match(room_id_or_alias):
+            return room_id_or_alias
+        if DOMAINLESS_ROOM_ID.match("!" + room_id_or_alias):
+            return "!" + room_id_or_alias
         if room_id_or_alias.startswith(("!", "#")):
             return self.validate_server(room_id_or_alias)
         return "!" + self.validate_server(room_id_or_alias)

@@ -48,13 +48,6 @@ test1_conn = HTTPConnection(
     8008,
     {"Authorization": f"Bearer {user_access_token}"}
 )
-test2_token = user_handler.login("test2")
-test2_conn = HTTPConnection(
-    "http://",
-    "localhost",
-    8008,
-    {"Authorization": f"Bearer {test2_token}"}
-)
 shared_variable = []
 
 
@@ -79,6 +72,13 @@ def test_management_version():
 
 
 def create_report():
+    test2_token = user_handler.login("test2")
+    test2_conn = HTTPConnection(
+        "http://",
+        "localhost",
+        8008,
+        {"Authorization": f"Bearer {test2_token}"}
+    )
     roomid, _ = room_handler.create(False, members=["test1", "test2"])
     shared_variable.append(roomid)
     resp = test1_conn.request(
@@ -135,10 +135,19 @@ def test_management_purge_history():
         purgeid = mgt_handler.purge_history(roomid, "invalid", True)
 
 
+def wait_for_purge_completion(purgeid):
+    for _ in range(100):
+        status = mgt_handler.purge_history_status(purgeid)
+        if status == "complete":
+            return status
+        time.sleep(0.1)
+    return status
+
+
 def test_management_purge_history_status():
     purge1, purge2 = shared_variable
-    assert mgt_handler.purge_history_status(purge1) == "complete"
-    assert mgt_handler.purge_history_status(purge2) == "complete"
+    assert wait_for_purge_completion(purge1) == "complete"
+    assert wait_for_purge_completion(purge2) == "complete"
     with pytest.raises(SynapseException):
         mgt_handler.purge_history_status("invalid")
 

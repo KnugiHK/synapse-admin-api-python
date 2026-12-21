@@ -59,7 +59,7 @@ def query_media(mediaid):
     mediaid = media_handler.extract_media_id(mediaid)
     return test1_conn.request(
         "HEAD",
-        f"/_matrix/media/v3/download/localhost/{mediaid}"
+        f"/_matrix/client/v1/media/download/localhost/{mediaid}"
     )
 
 

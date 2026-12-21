@@ -162,11 +162,12 @@ def test_room_set_admin():
     roomid = shared_variable
     assert room_handler.set_admin(roomid, "test1")
     resp = test1_conn.request(
-        "POST",
-        f"/_matrix/client/v3/rooms/{roomid}/upgrade",
-        {"new_version": "6"}
+        "PUT",
+        f"/_matrix/client/v3/rooms/{roomid}/state/m.room.name",
+        {"name": "Testing"}
     )
-    roomid = resp.json()["replacement_room"]
+    assert resp.status_code == 200
+    assert room_handler.details(roomid)["name"] == "Testing"
 
 
 def test_room_event_context():

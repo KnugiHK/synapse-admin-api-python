@@ -39,6 +39,16 @@ def test_validate_room_or_alias():
         admin.validate_room_or_alias("")
 
 
+def test_validate_domainless_room_id():
+    admin = make_admin()
+    room_id = "!" + "A" * 43
+    assert admin.validate_room(room_id) == room_id
+    assert admin.validate_room(room_id[1:]) == room_id
+    assert admin.validate_room_or_alias(room_id) == room_id
+    assert admin.validate_room_or_alias(room_id[1:]) == room_id
+    assert admin.quote_path(room_id) == "%21" + "A" * 43
+
+
 def test_quote_path():
     admin = make_admin()
     assert admin.quote_path("#alias:remote.org") == "%23alias%3Aremote.org"
