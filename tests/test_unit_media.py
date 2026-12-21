@@ -217,3 +217,26 @@ def test_media_path_quoting_and_list_delete():
     assert calls[7] == ("DELETE", "/_synapse/admin/v1/media/example.com/id1")
     assert calls[8] == ("DELETE", "/_synapse/admin/v1/media/example.com/id2")
     assert isinstance(deleted, list)
+
+
+def test_media_delete_validation_and_empty_deleted_media():
+    def handler(request):
+        return make_json_response({"deleted_media": []})
+
+    media = make_media(callback=handler)
+    assert media.delete_local_media("m1") is False
+
+    with pytest.raises(ValueError):
+        media.delete_media()
+    with pytest.raises(ValueError):
+        media.delete_media(mediaid="m1", remote=True)
+    with pytest.raises(ValueError):
+        media.delete_media(remote=True, size_gt=10)
+    with pytest.raises(ValueError):
+        media.delete_media(remote=True, keep_profiles=False)
+    with pytest.raises(TypeError):
+        media.delete_local_media_by_condition(size_gt="10")
+    with pytest.raises(TypeError):
+        media.delete_local_media_by_condition(size_gt=True)
+    with pytest.raises(ValueError):
+        media.delete_local_media_by_condition(size_gt=-1)

@@ -403,10 +403,14 @@ class Media(Admin):
             )
 
         if remote:
-            if mediaid:
-                print(
-                    "WARNING! argument mediaid is "
-                    "ignored when remote is True"
+            if mediaid is not None:
+                raise ValueError(
+                    "Argument 'mediaid' cannot be used when remote is True"
+                )
+            if size_gt is not None or keep_profiles is not None:
+                raise ValueError(
+                    "Arguments 'size_gt' and 'keep_profiles' cannot be used "
+                    "when remote is True"
                 )
             return self.purge_remote_media(timestamp)
 
@@ -434,6 +438,11 @@ class Media(Admin):
                 keep_profiles,
                 server_name
             )
+
+        raise ValueError(
+            "Must specify mediaid, a condition (timestamp, size_gt, "
+            "keep_profiles), or remote=True"
+        )
 
     def delete_local_media(
         self,
@@ -464,7 +473,7 @@ class Media(Admin):
             json={},
         )
         if resp.status_code == 200:
-            return resp.json()["deleted_media"][0] == mediaid
+            return mediaid in resp.json().get("deleted_media", [])
         return self._handle_error(resp)
 
     def delete_local_media_by_condition(
@@ -490,8 +499,10 @@ class Media(Admin):
         if timestamp is None:
             timestamp = Utility.get_current_time()
 
+        if isinstance(size_gt, bool) or not isinstance(size_gt, int):
+            raise TypeError("Argument 'size_gt' must be an integer")
         if size_gt < 0:
-            raise ValueError("Argument 'size_gt' must be a positive integer")
+            raise ValueError("Argument 'size_gt' must be a non-negative integer")
         if isinstance(timestamp, bool) or not isinstance(timestamp, int):
             raise TypeError("Argument 'timestamp' must be an integer")
 
