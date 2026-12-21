@@ -10,6 +10,9 @@ A Python wrapper for [Matrix Synapse admin API](https://github.com/matrix-org/sy
 ### Versioning
 This library now supports up to Synapse 1.167.1, any Admin API introduced after 1.167.1 may not be included in this version. However, newer changes to Admin API are planned to be included in this library. In the future, the version numbering convention will follow the version this library up to, for example, if this library supports up to 1.167.1, then the version number of this library will be 1.167.1. And the minor number will be reserved for bug fixes in this repo.
 
+### Support Policy
+This project is expected to track the latest Synapse release and supports only the latest Synapse version. Breaking changes introduced upstream in the Synapse Admin API may therefore be adopted without maintaining backwards compatibility with older Synapse versions.
+
 **Releases older than 0.1.5 only work with HTTP/2**
 
 ## Get Started
