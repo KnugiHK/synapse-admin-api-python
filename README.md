@@ -2,13 +2,13 @@
 [![Pypi](https://img.shields.io/pypi/v/matrix-synapse-admin?label=Pypi)](https://pypi.org/project/matrix-synapse-admin/)
 [![License MIT](https://img.shields.io/pypi/l/matrix-synapse-admin)](https://github.com/KnugiHK/synapse-admin-api-python/blob/main/LICENSE)
 [![Python](https://img.shields.io/pypi/pyversions/matrix-synapse-admin)](https://pypi.org/project/matrix-synapse-admin/)
-[![Synapse](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FKnugiHK%2Fsynapse-admin-api-python%2Fmain%2Fsupported_synapse.json)](https://github.com/KnugiHK/synapse-admin-api-python/blob/main/TODO.md)
+[![Synapse](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FKnugiHK%2Fsynapse-admin-api-python%2Fmain%2Fsupported_synapse.json)](https://github.com/KnugiHK/synapse-admin-api-python/blob/main/supported_synapse.json)
 [![Tests](https://github.com/KnugiHK/synapse-admin-api-python/actions/workflows/tests.yml/badge.svg)](https://github.com/KnugiHK/synapse-admin-api-python/actions/workflows/tests.yml)
 
 A Python wrapper for [Matrix Synapse admin API](https://github.com/matrix-org/synapse).
 
 ### Versioning
-This library now supports up to Synapse 1.167.1, any Admin API introduced after 1.167.1 may not be included in this version. However, newer changes to Admin API are planned to be included in this library. For planned update, see [TODO.md](TODO.md). In the future, the version numbering convention will follow the version this library up to, for example, if this library supports up to 1.167.1, then the version number of this library will be 1.167.1. And the minor number will be reserved for bug fixes in this repo.
+This library now supports up to Synapse 1.167.1, any Admin API introduced after 1.167.1 may not be included in this version. However, newer changes to Admin API are planned to be included in this library. In the future, the version numbering convention will follow the version this library up to, for example, if this library supports up to 1.167.1, then the version number of this library will be 1.167.1. And the minor number will be reserved for bug fixes in this repo.
 
 **Releases older than 0.1.5 only work with HTTP/2**
 
