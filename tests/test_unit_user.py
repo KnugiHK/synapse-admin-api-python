@@ -427,8 +427,8 @@ def test_user_findings_fixes():
 
     with pytest.raises(ValueError):
         user.lists(_dir="invalid")
-    with pytest.raises(ValueError):
-        user.create_modify("alice", password="")
+    assert user.create_modify("alice", password="") is True
+    assert calls[-1][3] == {"password": ""}
     with pytest.raises(TypeError):
         user.create_modify("alice", admin="yes")
     with pytest.raises(TypeError):

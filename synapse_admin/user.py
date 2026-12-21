@@ -277,8 +277,6 @@ class User(Admin):
                 raise TypeError(
                     f"Argument 'password' must be a str not a {type(password)}"
                 )
-            if password == "":
-                raise ValueError("Argument 'password' must be a non-empty string")
             body["password"] = password
         for key, val in (
             ("displayname", displayname),
