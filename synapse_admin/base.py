@@ -146,25 +146,41 @@ class _BaseContents():
     def next(self):
         return self._next
 
+    @property
+    def prev(self):
+        return self._prev
+
+    @property
+    def offset(self):
+        return self._offset
+
 
 class Contents(list, _BaseContents):
     """Custom list class to handle data with next token and the total number of wanted data  # noqa: E501
 
-    This is basically the same as list plus two more property (total, next). """
+    This is basically the same as list plus pagination properties (total, next, prev, offset). """
 
     def __init__(
         self,
         data: list,
         total: int,
-        next_token: Union[str, int] = None
+        next_token: Union[str, int] = None,
+        prev_token: Union[str, int] = None,
+        offset: int = None
     ):
         if not isinstance(total, int):
             raise TypeError("Argument total must be int")
         if (next_token is not None and not isinstance(next_token, str)
                 and not isinstance(next_token, int)):
             raise TypeError("Argument next_token must be str or int")
+        if (prev_token is not None and not isinstance(prev_token, str)
+                and not isinstance(prev_token, int)):
+            raise TypeError("Argument prev_token must be str or int")
+        if (offset is not None and (isinstance(offset, bool) or not isinstance(offset, int))):
+            raise TypeError("Argument offset must be int")
 
         self._total, self._next = total, next_token
+        self._prev, self._offset = prev_token, offset
         super(Contents, self).__init__(data)
 
 
@@ -528,9 +544,14 @@ class Admin():
         Args:
             user (str): User ID (without @ and homeserver address part are also accepted) # noqa: E501
 
+        Raises:
+            ValueError: if user is empty.
+
         Returns:
             str: validated user ID
         """
+        if not user:
+            raise ValueError("user must be a non-empty string")
         user = self.validate_server(user)
         if user[0] != "@":
             user = "@" + user
@@ -542,9 +563,14 @@ class Admin():
         Args:
             roomid (str): room ID (without ! and homeserver address part are also accepted) # noqa: E501
 
+        Raises:
+            ValueError: if roomid is empty.
+
         Returns:
             str: validated room ID
         """
+        if not roomid:
+            raise ValueError("roomid must be a non-empty string")
         roomid = self.validate_server(roomid)
         if roomid[0] != "!":
             roomid = "!" + roomid

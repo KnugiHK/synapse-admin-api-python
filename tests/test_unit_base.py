@@ -22,6 +22,10 @@ def test_validate_username_and_room_remote():
     assert admin.validate_username("@alice:remote.org") == "@alice:remote.org"
     assert admin.validate_room("abc") == "!abc:example.com"
     assert admin.validate_room("!abc:remote.org") == "!abc:remote.org"
+    with pytest.raises(ValueError):
+        admin.validate_username("")
+    with pytest.raises(ValueError):
+        admin.validate_room("")
 
 
 def test_validate_room_or_alias():
