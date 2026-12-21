@@ -17,8 +17,8 @@ def make_room(suppress_exception=False, callback=None):
 
 def test_room_order_and_removed_methods():
     room = make_room()
-    assert "alphabetical" not in Room.order
-    assert "size" not in Room.order
+    assert "alphabetical" in Room.order
+    assert "size" in Room.order
     assert not hasattr(room, "delete_old")
     assert not hasattr(room, "purge_room")
     assert not hasattr(room, "shutdown_room")
@@ -29,11 +29,20 @@ def test_room_lists_filters_and_default_dir():
 
     def handler(request):
         calls.append((request.url.path, dict(request.url.params)))
-        return make_json_response({"rooms": [{"room_id": "!r:example.com"}], "total_rooms": 1})
+        return make_json_response({
+            "rooms": [{"room_id": "!r:example.com"}],
+            "total_rooms": 1,
+            "offset": 0,
+            "next_batch": 1,
+            "prev_batch": 0,
+        })
 
     room = make_room(callback=handler)
     res = room.lists()
     assert isinstance(res, Contents)
+    assert res.next == 1
+    assert res.prev == 0
+    assert res.offset == 0
     assert calls[0][1]["dir"] == "f"
 
     room.lists(recent_first=True, public_rooms=True, empty_rooms=False, orderby="name")
@@ -42,13 +51,17 @@ def test_room_lists_filters_and_default_dir():
     assert calls[1][1]["empty_rooms"] == "false"
     assert calls[1][1]["order_by"] == "name"
 
-    room.lists(_dir="b")
+    room.lists(_dir="b", orderby="alphabetical")
     assert calls[2][1]["dir"] == "b"
+    assert calls[2][1]["order_by"] == "alphabetical"
+
+    room.lists(orderby="size")
+    assert calls[3][1]["order_by"] == "size"
 
     with pytest.raises(ValueError):
         room.lists(_dir="x")
     with pytest.raises(ValueError):
-        room.lists(orderby="alphabetical")
+        room.lists(orderby="nonexistent")
 
 
 def test_room_get_state_with_type():
@@ -202,3 +215,15 @@ def test_room_older_methods_quote_paths():
     assert calls[7] == ("GET", "/_synapse/admin/v2/rooms/delete_status/del%2F1")
     assert calls[8] == ("PUT", "/_synapse/admin/v1/rooms/%21r%231%3Aexample.com/block")
     assert calls[9] == ("GET", "/_synapse/admin/v1/rooms/%21r%231%3Aexample.com/block")
+
+
+def test_room_block_status_include_user():
+    def handler(request):
+        return make_json_response({"block": True, "user_id": "@admin:example.com"})
+
+    room = make_room(callback=handler)
+    assert room.block_status("!r:example.com") is True
+    assert room.block_status("!r:example.com", include_user=True) == {
+        "block": True,
+        "user_id": "@admin:example.com",
+    }

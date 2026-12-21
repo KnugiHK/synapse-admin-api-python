@@ -36,10 +36,11 @@ class Room(Admin):
     """
 
     order = {
-        "name", "canonical_alias",
+        "alphabetical", "name", "canonical_alias",
         "joined_members", "joined_local_members", "version",
         "creator", "encryption", "federatable", "public",
-        "join_rules", "guest_access", "history_visibility", "state_events"
+        "join_rules", "guest_access", "history_visibility", "state_events",
+        "size"
     }
 
     class RoomInformation(NamedTuple):
@@ -154,7 +155,9 @@ class Room(Admin):
             return Contents(
                 data["rooms"],
                 data["total_rooms"],
-                data.get("next_batch", None)
+                data.get("next_batch", None),
+                data.get("prev_batch", None),
+                data.get("offset", None),
             )
         return self._handle_error(resp)
 
@@ -607,7 +610,7 @@ class Room(Admin):
             return self.delete_status_id(deleteid)
         raise ValueError("Either roomid or deleteid should be specified")
 
-    def delete_status_room(self, roomid: str) -> dict:
+    def delete_status_room(self, roomid: str) -> list:
         """Query the deletion of room by room id
 
         https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/rooms.md#query-by-room_id
@@ -616,7 +619,7 @@ class Room(Admin):
             roomid (str): the room to be queried
 
         Returns:
-            dict: a dict with room deletion status
+            list: list of room deletion status entries
         """
         roomid = self.validate_room(roomid)
         encoded_room = self.quote_path(roomid)
@@ -671,16 +674,19 @@ class Room(Admin):
             return resp.json()["block"]
         return self._handle_error(resp)
 
-    def block_status(self, roomid: str) -> bool:
+    def block_status(self, roomid: str, include_user: bool = False) -> Union[bool, dict]:
         """Check if a room is blocked
 
         https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/rooms.md#get-block-status
 
         Args:
             roomid (str): the room to be queried
+            include_user (bool, optional): if True, return the full response dict
+                including optional "user_id". Defaults to False.
 
         Returns:
-            bool: whether the room is blocked or not
+            Union[bool, dict]: whether the room is blocked, or the full response dict
+                when include_user is True
         """
         roomid = self.validate_room(roomid)
         encoded_room = self.quote_path(roomid)
@@ -689,6 +695,8 @@ class Room(Admin):
             self.admin_patterns(f"/rooms/{encoded_room}/block", 1)
         )
         if resp.status_code == 200:
-            # TBD: whether return the user_id in the response.
-            return resp.json()["block"]
+            data = resp.json()
+            if include_user:
+                return data
+            return data["block"]
         return self._handle_error(resp)
