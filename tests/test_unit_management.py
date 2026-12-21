@@ -243,3 +243,57 @@ def test_management_path_quoting():
     assert calls[2] == ("GET", "/_synapse/admin/v1/experimental_features/%40a%2Fb%23c%3Aexample.com")
     assert calls[3] == ("PUT", "/_synapse/admin/v1/experimental_features/%40a%2Fb%23c%3Aexample.com")
     assert calls[4] == ("GET", "/_synapse/admin/v1/federation/destinations/srv%3A8448%2Fbad")
+
+
+def test_announce_all_paginates_and_rejects_txn_id():
+    sent = []
+
+    def handler(request):
+        raw_path = request.url.raw_path.decode("ascii").split("?")[0]
+        if raw_path == "/_synapse/admin/v2/users":
+            offset = int(request.url.params.get("from", "0"))
+            if offset == 0:
+                return make_json_response({
+                    "users": [{"name": "@u1:example.com"}],
+                    "total": 2,
+                    "next_token": 1,
+                })
+            return make_json_response({
+                "users": [{"name": "@u2:example.com"}],
+                "total": 2,
+            })
+        body = request_json(request)
+        sent.append(body["user_id"])
+        return make_json_response({"event_id": f"$e-{body['user_id']}"})
+
+    mgt = make_mgt(callback=handler)
+    attach_mock_transport(mgt.user, handler)
+    events = mgt.announce_all("hello")
+    assert sent == ["@u1:example.com", "@u2:example.com"]
+    assert events == {
+        "@u1:example.com": "$e-@u1:example.com",
+        "@u2:example.com": "$e-@u2:example.com",
+    }
+
+    with pytest.raises(ValueError):
+        mgt.announce(True, "hello", txn_id="t1")
+
+
+def test_management_validation_gaps():
+    mgt = make_mgt()
+    with pytest.raises(TypeError):
+        mgt.purge_history("!r:example.com", True)
+    with pytest.raises(TypeError):
+        mgt.purge_history("!r:example.com", None)
+    with pytest.raises(ValueError):
+        mgt.purge_history("!r:example.com", "")
+    with pytest.raises(TypeError):
+        mgt.background_updates_set("yes")
+    with pytest.raises(ValueError):
+        mgt.federation_list(_dir="x")
+    with pytest.raises(ValueError):
+        mgt.federation_list(orderby="invalid")
+    with pytest.raises(TypeError):
+        mgt.federation_list(orderby=123)
+    with pytest.raises(ValueError):
+        mgt.federation_room("matrix.org", _dir="x")

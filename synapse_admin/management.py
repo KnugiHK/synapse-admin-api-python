@@ -176,6 +176,10 @@ class Management(Admin):
         data = self._build_attachment_data(attachment) if attachment is not None else None
 
         if broadcast:
+            if txn_id is not None:
+                raise ValueError(
+                    "txn_id cannot be used when broadcasting (userid=True)"
+                )
             return self._send_broadcast_announce(
                 announcement, data, event_type=event_type, state_key=state_key
             )
@@ -303,14 +307,21 @@ class Management(Admin):
             dict: a dict with user id as key and the event id as value
         """
         events = {}
-        for user in self.user.lists():
-            events[user["name"]] = self._announce(
-                user["name"],
-                announcement,
-                data,
-                event_type=event_type,
-                state_key=state_key
-            )
+        offset = 0
+        while True:
+            page = self.user.lists(offset=offset)
+            for user in page:
+                events[user["name"]] = self._announce(
+                    user["name"],
+                    announcement,
+                    data,
+                    event_type=event_type,
+                    state_key=state_key
+                )
+            next_token = getattr(page, "next", None)
+            if next_token is None:
+                break
+            offset = next_token
         return events
 
     def version(self) -> SynapseVersion:
@@ -351,9 +362,18 @@ class Management(Admin):
         roomid = self.validate_room(roomid)
         data = {"delete_local_events": include_local_event}
         if isinstance(event_id_ts, str):
+            if not event_id_ts:
+                raise ValueError(
+                    "Argument 'event_id_ts' must be a non-empty str or int"
+                )
             data["purge_up_to_event_id"] = event_id_ts
-        elif isinstance(event_id_ts, int):
+        elif isinstance(event_id_ts, int) and not isinstance(event_id_ts, bool):
             data["purge_up_to_ts"] = event_id_ts
+        else:
+            raise TypeError(
+                "Argument 'event_id_ts' must be a str or int "
+                f"not a {type(event_id_ts)}"
+            )
         encoded_room = self.quote_path(roomid)
         resp = self.connection.request(
             "POST",
@@ -753,6 +773,10 @@ class Management(Admin):
         Returns:
             bool: whether the background updates are now enabled or disabled. True means enabled, False means disabled.
         """
+        if not isinstance(enabled, bool):
+            raise TypeError(
+                f"Argument 'enabled' must be a bool not a {type(enabled)}"
+            )
         resp = self.connection.request(
             "POST",
             self.admin_patterns("/background_updates/enabled", 1),
@@ -836,8 +860,26 @@ class Management(Admin):
         if isinstance(destination, str):
             return self._federation_list(destination)
 
+        if _dir not in ("f", "b"):
+            raise ValueError("Argument '_dir' must be 'f' or 'b'")
         params = {"from": _from, "limit": limit, "dir": _dir}
         if orderby is not None:
+            valid_orders = {
+                "destination",
+                "retry_last_ts",
+                "retry_interval",
+                "failure_ts",
+                "last_successful_stream_ordering",
+            }
+            if not isinstance(orderby, str):
+                raise TypeError(
+                    f"Argument 'orderby' must be a str not a {type(orderby)}"
+                )
+            if orderby not in valid_orders:
+                raise ValueError(
+                    "Argument 'orderby' must be one of: "
+                    + ", ".join(sorted(valid_orders))
+                )
             params["order_by"] = orderby
         resp = self.connection.request(
             "GET",
@@ -917,6 +959,8 @@ class Management(Admin):
         Returns:
             Contents: A list of federated room
         """
+        if _dir not in ("f", "b"):
+            raise ValueError("Argument '_dir' must be 'f' or 'b'")
         encoded_dest = self.quote_path(destination)
         resp = self.connection.request(
             "GET",
