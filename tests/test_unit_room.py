@@ -217,13 +217,12 @@ def test_room_older_methods_quote_paths():
     assert calls[9] == ("GET", "/_synapse/admin/v1/rooms/%21r%231%3Aexample.com/block")
 
 
-def test_room_block_status_include_user():
+def test_room_block_status_returns_response_dict():
     def handler(request):
         return make_json_response({"block": True, "user_id": "@admin:example.com"})
 
     room = make_room(callback=handler)
-    assert room.block_status("!r:example.com") is True
-    assert room.block_status("!r:example.com", include_user=True) == {
+    assert room.block_status("!r:example.com") == {
         "block": True,
         "user_id": "@admin:example.com",
     }

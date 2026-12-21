@@ -238,6 +238,6 @@ def test_room_block():
 
 
 def test_room_block_status():
-    assert room_handler.block_status(shared_variable)
+    assert room_handler.block_status(shared_variable)["block"]
     assert not room_handler.block(shared_variable, False)
-    assert not room_handler.block_status(shared_variable)
+    assert not room_handler.block_status(shared_variable)["block"]

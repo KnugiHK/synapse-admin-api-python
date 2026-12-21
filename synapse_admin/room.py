@@ -674,19 +674,16 @@ class Room(Admin):
             return resp.json()["block"]
         return self._handle_error(resp)
 
-    def block_status(self, roomid: str, include_user: bool = False) -> Union[bool, dict]:
+    def block_status(self, roomid: str) -> dict:
         """Check if a room is blocked
 
-        https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/rooms.md#get-block-status
+        https://github.com/element-hq/synapse/blob/develop/docs/admin_api/rooms.md#get-block-status
 
         Args:
             roomid (str): the room to be queried
-            include_user (bool, optional): if True, return the full response dict
-                including optional "user_id". Defaults to False.
 
         Returns:
-            Union[bool, dict]: whether the room is blocked, or the full response dict
-                when include_user is True
+            dict: the block status response dict (containing "block" and optional "user_id")
         """
         roomid = self.validate_room(roomid)
         encoded_room = self.quote_path(roomid)
@@ -695,8 +692,5 @@ class Room(Admin):
             self.admin_patterns(f"/rooms/{encoded_room}/block", 1)
         )
         if resp.status_code == 200:
-            data = resp.json()
-            if include_user:
-                return data
-            return data["block"]
+            return resp.json()
         return self._handle_error(resp)
