@@ -395,3 +395,56 @@ def test_core_user_path_quoting_and_username_available_params():
     assert calls[1][1] == "/_synapse/admin/v1/suspend/%40a%2Fb%3Fc%23d%3Aexample.com"
     assert calls[2][1] == "/_synapse/admin/v1/user/%40a%2Fb%3Fc%23d%3Aexample.com/redact"
     assert calls[3] == ("GET", "/_synapse/admin/v1/username_available", {"username": "a?b#c&d=e"})
+
+
+def test_user_findings_fixes():
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        raw_path = request.url.raw_path.decode("ascii").split("?")[0]
+        calls.append((request.method, raw_path, dict(request.url.params), request_json(request)))
+        if raw_path.endswith("/media"):
+            return make_json_response({"media": [], "total": 0})
+        if raw_path.endswith("/override_ratelimit"):
+            return make_json_response({"messages_per_second": 0, "burst_count": 0})
+        if raw_path.endswith("/devices"):
+            return make_json_response({"devices": [{"device_id": "D1"}], "total": 5})
+        if raw_path.endswith("/registration_tokens"):
+            return make_json_response({"registration_tokens": []})
+        return make_json_response({})
+
+    user = make_user(callback=handler)
+    assert user.list_media("alice").next is None
+    assert user.set_ratelimit("alice") == (0, 0)
+    assert calls[1][3] == {}
+    devs = user.devices.lists("alice")
+    assert isinstance(devs, Contents)
+    assert devs.total == 5
+    user.registration_tokens.lists(valid=True)
+    assert calls[3][2] == {"valid": "true"}
+
+    with pytest.raises(ValueError):
+        user.lists(_dir="invalid")
+    with pytest.raises(ValueError):
+        user.create_modify("alice", password="")
+    with pytest.raises(TypeError):
+        user.create_modify("alice", admin="yes")
+    with pytest.raises(TypeError):
+        user.set_ratelimit("alice", mps=True)
+    with pytest.raises(ValueError):
+        user.set_ratelimit("alice", bc=-1)
+    with pytest.raises(ValueError):
+        user.devices.delete("alice", [])
+    with pytest.raises(TypeError):
+        user.registration_tokens.lists(valid="true")
+
+    suppressed = make_user(
+        suppress_exception=True,
+        callback=lambda req: httpx.Response(status_code=502, text="Bad Gateway"),
+    )
+    assert suppressed.username_available("alice") == (
+        False,
+        {"errcode": "HTTP_502", "error": "Bad Gateway"},
+    )

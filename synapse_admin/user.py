@@ -94,6 +94,8 @@ class User(Admin):
         not_user_type: Union[str, list],
         locked: bool
     ) -> list:
+        if _dir not in ("f", "b"):
+            raise ValueError("Argument '_dir' must be 'f' or 'b'")
         params = [
             ("from", offset),
             ("limit", limit),
@@ -270,7 +272,13 @@ class User(Admin):
             bool: The creation or modification of user is successful or not
         """
         body = {}
-        if password:
+        if password is not None:
+            if not isinstance(password, str):
+                raise TypeError(
+                    f"Argument 'password' must be a str not a {type(password)}"
+                )
+            if password == "":
+                raise ValueError("Argument 'password' must be a non-empty string")
             body["password"] = password
         for key, val in (
             ("displayname", displayname),
@@ -286,7 +294,11 @@ class User(Admin):
             ("logout_devices", logout),
             ("locked", locked),
         ):
-            if isinstance(val, bool):
+            if val is not None:
+                if not isinstance(val, bool):
+                    raise TypeError(
+                        f"Argument '{key}' must be a bool not a {type(val)}"
+                    )
                 body[key] = val
         if user_type != "":
             body["user_type"] = user_type
@@ -850,7 +862,7 @@ class User(Admin):
         )
         if resp.status_code == 200:
             data = resp.json()
-            next_token = data.get("next_token", 0)
+            next_token = data.get("next_token", None)
             return Contents(data["media"], data["total"], next_token)
         return self._handle_error(resp)
 
@@ -941,22 +953,40 @@ class User(Admin):
             return data["messages_per_second"], data["burst_count"]
         return self._handle_error(resp)
 
-    def set_ratelimit(self, userid: str, mps: int, bc: int) -> Tuple[int, int]:
+    def set_ratelimit(
+        self,
+        userid: str,
+        mps: int = None,
+        bc: int = None
+    ) -> Tuple[int, int]:
         """Set the ratelimit applied to a user
 
         https://github.com/matrix-org/synapse/blob/develop/docs/admin_api/user_admin_api.md#set-ratelimit
 
         Args:
             userid (str): the user you want to set
-            mps (int): messages per second
-            bc (int): burst count
+            mps (int, optional): messages per second. Defaults to None (server default: 0).
+            bc (int, optional): burst count. Defaults to None (server default: 0).
 
         Returns:
             Tuple[int, int]: the current messages per second and burst count
         """
+        data = {}
+        if mps is not None:
+            if isinstance(mps, bool) or not isinstance(mps, int):
+                raise TypeError(f"Argument 'mps' must be an int not a {type(mps)}")
+            if mps < 0:
+                raise ValueError("Argument 'mps' must be a non-negative integer")
+            data["messages_per_second"] = mps
+        if bc is not None:
+            if isinstance(bc, bool) or not isinstance(bc, int):
+                raise TypeError(f"Argument 'bc' must be an int not a {type(bc)}")
+            if bc < 0:
+                raise ValueError("Argument 'bc' must be a non-negative integer")
+            data["burst_count"] = bc
+
         userid = self.validate_username(userid)
         encoded_user = self.quote_path(userid)
-        data = {"messages_per_second": mps, "burst_count": bc}
         resp = self.connection.request(
             "POST",
             self.admin_patterns(
@@ -1063,21 +1093,23 @@ class User(Admin):
             bool:
                 True: the username is available
                 False: the username is used
-
-        Please note that this method DOES NOT supress exception
         """
         resp = self.connection.request(
             "GET",
             self.admin_patterns("/username_available", 1),
             params={"username": userid}
         )
-        data = resp.json()
-        if "available" in data:
-            return data["available"]
-        elif "errcode" in data and data["errcode"] == "M_USER_IN_USE":
+        if resp.status_code == 200:
+            data = resp.json()
+            if "available" in data:
+                return data["available"]
+        try:
+            data = resp.json()
+        except ValueError:
+            return self._handle_error(resp)
+        if data.get("errcode") == "M_USER_IN_USE":
             return False
-        else:
-            raise SynapseException(data["errcode"], data["error"])
+        return self._handle_error(resp)
 
     def unshadow_ban(self, userid: str) -> bool:
         """Un-shadow ban a user
@@ -1269,7 +1301,8 @@ class _Device(Admin):
             self.admin_patterns(f"/users/{encoded_user}/devices", 2)
         )
         if resp.status_code == 200:
-            return resp.json()["devices"]
+            data = resp.json()
+            return Contents(data["devices"], data.get("total", len(data["devices"])))
         return self._handle_error(resp)
 
     def create(self, userid: str, device_id: str) -> bool:
@@ -1307,9 +1340,11 @@ class _Device(Admin):
         Returns:
             bool: success or not
         """
-        if isinstance(device, list) and len(device) > 1:
-            return self._delete_multiple(userid, device)
-        elif isinstance(device, list) and len(device) == 1:
+        if isinstance(device, list):
+            if len(device) == 0:
+                raise ValueError("Argument 'device' must not be an empty list")
+            if len(device) > 1:
+                return self._delete_multiple(userid, device)
             device = device[0]
 
         userid = self.validate_username(userid)
@@ -1418,10 +1453,13 @@ class _RegistrationTokens(Admin):
         Returns:
             list: a list of registration tokens and their details
         """
+        params = {}
+        if valid is not None:
+            params["valid"] = Utility.get_bool(valid)
         resp = self.connection.request(
             "GET",
             self.admin_patterns("/registration_tokens", 1),
-            params={"valid": valid} if isinstance(valid, bool) else {}
+            params=params
         )
         if resp.status_code == 200:
             return resp.json()["registration_tokens"]
