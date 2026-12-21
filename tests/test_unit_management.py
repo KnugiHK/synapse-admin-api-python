@@ -296,4 +296,12 @@ def test_management_validation_gaps():
     with pytest.raises(TypeError):
         mgt.federation_list(orderby=123)
     with pytest.raises(ValueError):
+        mgt.federation_list(destination="")
+    with pytest.raises(TypeError):
+        mgt.federation_list(destination=123)
+    with pytest.raises(ValueError):
+        mgt.federation_list(destination="matrix.org", _dir="x")
+    with pytest.raises(ValueError):
         mgt.federation_room("matrix.org", _dir="x")
+    with pytest.raises(ValueError):
+        mgt.federation_room("")

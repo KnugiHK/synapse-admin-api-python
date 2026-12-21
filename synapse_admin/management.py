@@ -857,12 +857,8 @@ class Management(Admin):
         Returns:
             Contents: list of timing information of current destination
         """
-        if isinstance(destination, str):
-            return self._federation_list(destination)
-
         if _dir not in ("f", "b"):
             raise ValueError("Argument '_dir' must be 'f' or 'b'")
-        params = {"from": _from, "limit": limit, "dir": _dir}
         if orderby is not None:
             valid_orders = {
                 "destination",
@@ -880,6 +876,17 @@ class Management(Admin):
                     "Argument 'orderby' must be one of: "
                     + ", ".join(sorted(valid_orders))
                 )
+        if destination is not None:
+            if not isinstance(destination, str):
+                raise TypeError(
+                    f"Argument 'destination' must be a str not a {type(destination)}"
+                )
+            if not destination:
+                raise ValueError("Argument 'destination' must be a non-empty str")
+            return self._federation_list(destination)
+
+        params = {"from": _from, "limit": limit, "dir": _dir}
+        if orderby is not None:
             params["order_by"] = orderby
         resp = self.connection.request(
             "GET",
@@ -906,6 +913,12 @@ class Management(Admin):
         Returns:
             dict: details of retry timing
         """
+        if not isinstance(destination, str):
+            raise TypeError(
+                f"Argument 'destination' must be a str not a {type(destination)}"
+            )
+        if not destination:
+            raise ValueError("Argument 'destination' must be a non-empty str")
         encoded_dest = self.quote_path(destination)
         resp = self.connection.request(
             "GET",
@@ -959,6 +972,12 @@ class Management(Admin):
         Returns:
             Contents: A list of federated room
         """
+        if not isinstance(destination, str):
+            raise TypeError(
+                f"Argument 'destination' must be a str not a {type(destination)}"
+            )
+        if not destination:
+            raise ValueError("Argument 'destination' must be a non-empty str")
         if _dir not in ("f", "b"):
             raise ValueError("Argument '_dir' must be 'f' or 'b'")
         encoded_dest = self.quote_path(destination)
